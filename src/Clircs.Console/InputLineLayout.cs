@@ -22,7 +22,7 @@ internal static class InputLineLayouter
         input ??= string.Empty;
         width = Math.Max(2, width);
 
-        var promptLength = FittingLength(prompt.AsSpan(), width - 2, out var promptColumns);
+        var (promptLength, promptColumns) = TerminalText.FitPrefix(prompt.AsSpan(), width - 2);
         var available = width - 1 - promptColumns;
         var text = input.AsSpan();
 
@@ -49,33 +49,12 @@ internal static class InputLineLayouter
             start += graphemeLength;
         }
 
-        var visibleLength = FittingLength(text[start..], available, out var visibleColumns);
+        var (visibleLength, visibleColumns) = TerminalText.FitPrefix(text[start..], available);
         return new InputLineLayout(
             prompt[..promptLength],
             input.Substring(start, visibleLength),
             start,
             promptColumns + cursorColumn - startColumn,
             available - visibleColumns);
-    }
-
-    private static int FittingLength(ReadOnlySpan<char> text, int maximumColumns, out int columns)
-    {
-        var length = 0;
-        columns = 0;
-
-        while (length < text.Length)
-        {
-            var graphemeLength = StringInfo.GetNextTextElementLength(text[length..]);
-            var graphemeColumns = TerminalText.MeasureGrapheme(text.Slice(length, graphemeLength));
-            if (columns + graphemeColumns > maximumColumns)
-            {
-                break;
-            }
-
-            length += graphemeLength;
-            columns += graphemeColumns;
-        }
-
-        return length;
     }
 }

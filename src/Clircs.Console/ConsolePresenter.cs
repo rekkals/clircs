@@ -42,7 +42,7 @@ internal sealed class ConsolePresenter
     private Action? _resizeViewport;
     private StatusBarModel _statusBar = new(["offline"], []);
     private BufferHeaderModel _bufferHeader = new(null, []);
-    private string? _topicBar;
+    private BufferHeaderLayout? _topicBar;
     private bool _topicBarWasVisible;
     private TerminalTheme _theme = TerminalTheme.BuiltIns["clircs"];
     private bool _showHosts = true;
@@ -1747,84 +1747,64 @@ internal sealed class ConsolePresenter
 
     private void WriteTopicBarUnsafe(int width)
     {
-        _topicBar = BufferHeaderComposer.Compose(
+        var topicBar = BufferHeaderComposer.Compose(
             _bufferHeader,
             Math.Max(1, width - 1),
             _theme.HeaderSeparator);
-        if (!HasInteractiveConsole || (_topicBar is null && !_topicBarWasVisible)) return;
+        _topicBar = topicBar;
+        if (!HasInteractiveConsole || (topicBar is null && !_topicBarWasVisible)) return;
+
         var left = Console.CursorLeft;
         var top = Console.CursorTop;
         var barTop = Math.Clamp(Console.WindowTop, 0, Console.BufferHeight - 1);
         Console.SetCursorPosition(0, barTop);
-        if (_topicBar is null || !_fullScreen)
+        if (topicBar is null || !_fullScreen)
         {
             EraseCurrentRowUnsafe(width);
         }
-        if (_topicBar is null)
+
+        if (topicBar is not null)
         {
-            _topicBarWasVisible = false;
-        }
-        else if (_fullScreen)
-        {
-            Console.Write(FormatTopicBarRow(
-                _topicBar, _bufferHeader.FormattedPrimary, _theme, width));
-            _topicBarWasVisible = true;
-        }
-        else
-        {
-            SetConsoleColorsUnsafe(_theme.TopicForeground, _theme.TopicBackground);
-            var text = _topicBar.Length < width ? _topicBar : width > 4 ? _topicBar[..(width - 4)] + "..." : string.Empty;
-            var formatted = _bufferHeader.FormattedPrimary;
-            var styledLength = 0;
-            if (formatted is not null)
+            if (_fullScreen)
             {
-                var comparable = Math.Min(text.Length, formatted.PlainText.Length);
-                while (styledLength < comparable && text[styledLength] == formatted.PlainText[styledLength])
-                {
-                    styledLength++;
-                }
-                WriteIrcFormattedRangeUnsafe(
-                    formatted,
-                    0,
-                    styledLength,
-                    _theme.TopicForeground,
-                    _theme.TopicBackground);
-                SetConsoleColorsUnsafe(_theme.TopicForeground, _theme.TopicBackground);
+                Console.Write(FormatTopicBarRow(topicBar, _theme));
             }
-            Console.Write(text[styledLength..].PadRight(Math.Max(0, width - 1 - styledLength)));
-            ResetConsoleColorsUnsafe();
-            _topicBarWasVisible = true;
+            else
+            {
+                if (topicBar.FormattedPrimary is { } formatted)
+                {
+                    WriteIrcFormattedRangeUnsafe(
+                        formatted,
+                        topicBar.PrimaryOffset,
+                        topicBar.StyledLength,
+                        _theme.TopicForeground,
+                        _theme.TopicBackground);
+                }
+
+                SetConsoleColorsUnsafe(_theme.TopicForeground, _theme.TopicBackground);
+                Console.Write(topicBar.Text[topicBar.StyledLength..] +
+                    new string(' ', topicBar.PaddingColumns));
+                ResetConsoleColorsUnsafe();
+            }
         }
-        var restoreTop = _topicBar is not null && top == barTop && barTop + 1 < Console.BufferHeight ? barTop + 1 : top;
+
+        _topicBarWasVisible = topicBar is not null;
+        var restoreTop = topicBar is not null && top == barTop && barTop + 1 < Console.BufferHeight
+            ? barTop + 1
+            : top;
         Console.SetCursorPosition(Math.Min(left, width - 1), Math.Min(restoreTop, Console.BufferHeight - 1));
     }
 
-    internal static string FormatTopicBarRow(
-        string topic,
-        IrcFormattedText? formatted,
-        TerminalTheme theme,
-        int width)
+    internal static string FormatTopicBarRow(BufferHeaderLayout topicBar, TerminalTheme theme)
     {
-        width = Math.Max(2, width);
-        var text = topic.Length < width
-            ? topic
-            : width > 4 ? topic[..(width - 4)] + "..." : string.Empty;
         var output = new StringBuilder();
-        var styledLength = 0;
-
-        if (formatted is not null)
+        if (topicBar.FormattedPrimary is { } formatted)
         {
-            var comparable = Math.Min(text.Length, formatted.PlainText.Length);
-            while (styledLength < comparable && text[styledLength] == formatted.PlainText[styledLength])
-            {
-                styledLength++;
-            }
-
             AppendIrcFormattedRange(
                 output,
                 formatted,
-                0,
-                styledLength,
+                topicBar.PrimaryOffset,
+                topicBar.StyledLength,
                 theme,
                 theme.TopicForeground,
                 theme.TopicBackground);
@@ -1832,7 +1812,8 @@ internal sealed class ConsolePresenter
 
         output.Append(
             $"\u001b[{AnsiForeground(theme.TopicForeground)};{AnsiBackground(theme.TopicBackground)}m");
-        output.Append(text[styledLength..].PadRight(Math.Max(0, width - 1 - styledLength)));
+        output.Append(topicBar.Text.AsSpan(topicBar.StyledLength));
+        output.Append(' ', topicBar.PaddingColumns);
         output.Append("\u001b[0m");
         return output.ToString();
     }
@@ -1960,13 +1941,12 @@ internal sealed class ConsolePresenter
         var activityLayout = CalculateStatusActivityLayout(status.Activity, width);
         var fullContext = string.Join(theme.StatusSeparator, status.Fields);
         var maximumContext = Math.Max(0, width - 1) - activityLayout.Width;
-        var context = fullContext.Length <= maximumContext
-            ? fullContext
-            : maximumContext > 1 ? fullContext[..(maximumContext - 1)] + "…" : string.Empty;
-        var paddedContext = context.PadRight(maximumContext);
+        var (visibleLength, contextColumns, ellipsis) = FitStatusContext(fullContext, maximumContext);
+        var paddedContext = fullContext[..visibleLength] +
+            (ellipsis ? "…" : string.Empty) +
+            new string(' ', maximumContext - contextColumns);
 
-        if (ClipStatusWarning(
-                status.Warning, fullContext.Length, maximumContext) is { } warning)
+        if (ClipStatusWarning(status.Warning, visibleLength) is { } warning)
         {
             segments.Add((paddedContext[..warning.Start], theme.StatusForeground));
             segments.Add((
@@ -2068,15 +2048,26 @@ internal sealed class ConsolePresenter
         }
     }
 
-    internal static StatusWarning? ClipStatusWarning(
-        StatusWarning? warning,
-        int fullContextLength,
-        int maximumContext)
+    internal static (int VisibleLength, int Columns, bool Ellipsis) FitStatusContext(
+        string context,
+        int maximumColumns)
     {
-        var visibleLength = fullContextLength <= maximumContext
-            ? fullContextLength
-            : Math.Max(0, maximumContext - 1);
+        if (maximumColumns <= 0) return (0, 0, false);
 
+        var fit = TerminalText.FitPrefix(context, maximumColumns);
+        if (fit.Length == context.Length)
+        {
+            return (fit.Length, fit.Columns, false);
+        }
+
+        if (maximumColumns == 1) return (0, 0, false);
+
+        fit = TerminalText.FitPrefix(context, maximumColumns - 1);
+        return (fit.Length, fit.Columns + 1, true);
+    }
+
+    internal static StatusWarning? ClipStatusWarning(StatusWarning? warning, int visibleLength)
+    {
         if (warning is null ||
             warning.Start < 0 ||
             warning.Start >= visibleLength ||

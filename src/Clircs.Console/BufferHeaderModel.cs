@@ -12,44 +12,85 @@ internal sealed record BufferHeaderModel(
     public bool IsEmpty => string.IsNullOrWhiteSpace(Primary) && Auxiliary.Count == 0;
 }
 
+internal sealed record BufferHeaderLayout(
+    string Text,
+    int PaddingColumns,
+    IrcFormattedText? FormattedPrimary,
+    int PrimaryOffset,
+    int StyledLength);
+
 internal static class BufferHeaderComposer
 {
-    public static string? Compose(BufferHeaderModel model, int width, string separator = " | ")
+    public static BufferHeaderLayout? Compose(
+        BufferHeaderModel model,
+        int width,
+        string separator = " | ")
     {
         width = Math.Max(1, width);
-        var primary = Clean(model.Primary);
-        var items = model.Auxiliary
-            .Where(item => !string.IsNullOrWhiteSpace(item.Text))
-            .OrderByDescending(item => item.Priority)
-            .Select(item => item with { Text = Clean(item.Text)! })
-            .ToList();
-        if (primary is null && items.Count == 0)
-        {
-            return null;
-        }
-
         separator = string.IsNullOrEmpty(separator) ? " | " : separator;
-        var auxiliary = FitAuxiliary(items, width, primary is not null, separator);
-        if (primary is null)
+
+        var plainPrimary = model.Primary is { } rawPrimary
+            ? model.FormattedPrimary?.PlainText ?? TerminalTextSanitizer.Sanitize(rawPrimary)
+            : string.Empty;
+        var trimmedStart = plainPrimary.AsSpan().TrimStart();
+        var primaryOffset = plainPrimary.Length - trimmedStart.Length;
+        var primary = trimmedStart.TrimEnd().ToString();
+        var items = model.Auxiliary
+            .Select(item => item with { Text = TerminalTextSanitizer.Sanitize(item.Text).Trim() })
+            .Where(item => item.Text.Length > 0)
+            .OrderByDescending(item => item.Priority)
+            .ToList();
+
+        var auxiliary = FitAuxiliary(items, width, primary.Length > 0, separator);
+        if (primary.Length == 0)
         {
-            return Truncate(auxiliary, width);
+            return CreateLayout(Clip(auxiliary, width).Text, 0);
         }
-        if (string.IsNullOrEmpty(auxiliary))
+        if (auxiliary.Length == 0)
         {
-            return Truncate(primary, width);
-        }
-        if (primary.Length + separator.Length + auxiliary.Length <= width)
-        {
-            return primary + separator + auxiliary;
+            return PrimaryOnly();
         }
 
-        var itemMinimum = Math.Min(
-            width / 2,
-            Math.Max(8, items.FirstOrDefault()?.MinimumWidth ?? 24));
-        var auxiliaryWidth = Math.Min(auxiliary.Length, Math.Max(itemMinimum, width / 3));
-        auxiliaryWidth = Math.Min(auxiliaryWidth, Math.Max(0, width - separator.Length - 8));
-        var primaryWidth = Math.Max(0, width - separator.Length - auxiliaryWidth);
-        return Truncate(primary, primaryWidth) + separator + Truncate(auxiliary, auxiliaryWidth);
+        var primaryColumns = TerminalText.MeasureColumns(primary);
+        var auxiliaryColumns = TerminalText.MeasureColumns(auxiliary);
+        var separatorColumns = TerminalText.MeasureColumns(separator);
+        if (primaryColumns + separatorColumns + auxiliaryColumns <= width)
+        {
+            return CreateLayout(primary + separator + auxiliary, primary.Length);
+        }
+
+        var itemMinimum = Math.Min(width / 2, Math.Max(8, items[0].MinimumWidth));
+        var auxiliaryWidth = Math.Min(auxiliaryColumns, Math.Max(itemMinimum, width / 3));
+        auxiliaryWidth = Math.Min(auxiliaryWidth, Math.Max(0, width - separatorColumns - 8));
+
+        var (visibleAuxiliary, _) = Clip(auxiliary, auxiliaryWidth);
+        if (visibleAuxiliary.Length == 0)
+        {
+            return PrimaryOnly();
+        }
+
+        var primaryWidth = width - separatorColumns - auxiliaryWidth;
+        var (visiblePrimary, primaryLength) = Clip(primary, primaryWidth);
+        return CreateLayout(visiblePrimary + separator + visibleAuxiliary, primaryLength);
+
+        BufferHeaderLayout? PrimaryOnly()
+        {
+            var clipped = Clip(primary, width);
+            return CreateLayout(clipped.Text, clipped.SourceLength);
+        }
+
+        BufferHeaderLayout? CreateLayout(string text, int primaryLength)
+        {
+            if (text.Length == 0) return null;
+
+            var formatted = primaryLength > 0 ? model.FormattedPrimary : null;
+            return new BufferHeaderLayout(
+                text,
+                Math.Max(0, width - TerminalText.MeasureColumns(text)),
+                formatted,
+                primaryOffset,
+                formatted is null ? 0 : primaryLength);
+        }
     }
 
     private static string FitAuxiliary(
@@ -62,7 +103,7 @@ internal static class BufferHeaderComposer
         {
             var joined = string.Join(separator, items.Select(item => item.Text));
             var reserved = hasPrimary ? Math.Max(8, width / 3) : 0;
-            if (joined.Length + reserved <= width)
+            if (TerminalText.MeasureColumns(joined) + reserved <= width)
             {
                 return joined;
             }
@@ -71,19 +112,17 @@ internal static class BufferHeaderComposer
         return items.Count == 0 ? string.Empty : items[0].Text;
     }
 
-    private static string? Clean(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : TerminalTextSanitizer.Sanitize(value).Trim();
-
-    internal static string Truncate(string value, int width)
+    private static (string Text, int SourceLength) Clip(string text, int width)
     {
-        if (width <= 0)
+        if (width <= 0) return (string.Empty, 0);
+
+        var fit = TerminalText.FitPrefix(text, width);
+        if (fit.Length == text.Length || width <= 3)
         {
-            return string.Empty;
+            return (text[..fit.Length], fit.Length);
         }
-        if (value.Length <= width)
-        {
-            return value;
-        }
-        return width <= 3 ? value[..width] : value[..(width - 3)] + "...";
+
+        fit = TerminalText.FitPrefix(text, width - 3);
+        return (text[..fit.Length] + "...", fit.Length);
     }
 }

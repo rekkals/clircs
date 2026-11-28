@@ -43,6 +43,27 @@ internal static class TerminalText
         return columns;
     }
 
+    public static (int Length, int Columns) FitPrefix(ReadOnlySpan<char> text, int maximumColumns)
+    {
+        var length = 0;
+        var columns = 0;
+
+        while (length < text.Length)
+        {
+            var graphemeLength = StringInfo.GetNextTextElementLength(text[length..]);
+            var graphemeColumns = MeasureGrapheme(text.Slice(length, graphemeLength));
+            if (columns + graphemeColumns > maximumColumns)
+            {
+                break;
+            }
+
+            length += graphemeLength;
+            columns += graphemeColumns;
+        }
+
+        return (length, columns);
+    }
+
     public static int MeasureGrapheme(ReadOnlySpan<char> grapheme)
     {
         var columns = 0;

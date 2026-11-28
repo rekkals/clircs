@@ -1044,18 +1044,24 @@ internal static class ThemeTests
         var model = new BufferHeaderModel(
             "[#clircs] A reasonably long channel topic",
             [new BufferHeaderItem("Playing: TOOL - H. [6:07]", 100, 20)]);
-        var wide = BufferHeaderComposer.Compose(model, 100)!;
+        var wide = BufferHeaderComposer.Compose(model, 100)!.Text;
         Assert.True(wide.Contains("A reasonably long channel topic", StringComparison.Ordinal));
         Assert.True(wide.Contains("Playing: TOOL - H. [6:07]", StringComparison.Ordinal));
 
-        var narrow = BufferHeaderComposer.Compose(model, 48)!;
+        var narrow = BufferHeaderComposer.Compose(model, 48)!.Text;
         Assert.True(narrow.Length <= 48);
         Assert.True(narrow.Contains("Playing:", StringComparison.Ordinal));
 
         var noTopic = BufferHeaderComposer.Compose(new BufferHeaderModel(
             null,
-            [new BufferHeaderItem("CPU: 7% | Network: 2.1 MB/s", 10, 12)]), 80);
+            [new BufferHeaderItem("CPU: 7% | Network: 2.1 MB/s", 10, 12)]), 80)?.Text;
         Assert.Equal("CPU: 7% | Network: 2.1 MB/s", noTopic!);
+        var scriptOnly = new BufferHeaderModel(
+            null,
+            [new("x", 0, 8), new("界界界", 100, 8)]);
+        var scriptHeader = BufferHeaderComposer.Compose(scriptOnly, 8)!;
+        Assert.Equal("界界界", scriptHeader.Text);
+        Assert.Equal(2, scriptHeader.PaddingColumns);
     }
 
     private static void StartupAndTextColorsAreStable()
@@ -1566,23 +1572,21 @@ internal static class ThemeTests
         var start = context.IndexOf("10+", StringComparison.Ordinal);
         var warning = new StatusWarning(start, 3, LagMeterSeverity.Severe);
 
-        Assert.True(ConsolePresenter.ClipStatusWarning(null, context.Length, 80) is null);
-        Assert.True(ConsolePresenter.ClipStatusWarning(warning, context.Length, 0) is null);
-        Assert.True(ConsolePresenter.ClipStatusWarning(warning, context.Length, 1) is null);
-        Assert.True(ConsolePresenter.ClipStatusWarning(warning, context.Length, start + 1) is null);
+        Assert.True(Clip(null, 80) is null);
+        Assert.True(Clip(warning, 0) is null);
+        Assert.True(Clip(warning, 1) is null);
+        Assert.True(Clip(warning, start + 1) is null);
 
-        Assert.Equal(
-            new StatusWarning(start, 1, LagMeterSeverity.Severe),
-            ConsolePresenter.ClipStatusWarning(warning, context.Length, start + 2)!);
-        Assert.Equal(
-            new StatusWarning(start, 2, LagMeterSeverity.Severe),
-            ConsolePresenter.ClipStatusWarning(warning, context.Length, start + 3)!);
-        Assert.Equal(
-            warning,
-            ConsolePresenter.ClipStatusWarning(warning, context.Length, start + 4)!);
-        Assert.Equal(
-            warning,
-            ConsolePresenter.ClipStatusWarning(warning, context.Length, context.Length)!);
+        Assert.Equal(new StatusWarning(start, 1, LagMeterSeverity.Severe), Clip(warning, start + 2)!);
+        Assert.Equal(new StatusWarning(start, 2, LagMeterSeverity.Severe), Clip(warning, start + 3)!);
+        Assert.Equal(warning, Clip(warning, start + 4)!);
+        Assert.Equal(warning, Clip(warning, context.Length)!);
+
+        static StatusWarning? Clip(StatusWarning? candidate, int width)
+        {
+            var (visibleLength, _, _) = ConsolePresenter.FitStatusContext(context, width);
+            return ConsolePresenter.ClipStatusWarning(candidate, visibleLength);
+        }
     }
 
     private static void StatusActivityKeepsWholeEntries()
@@ -1675,10 +1679,8 @@ internal static class ThemeTests
         {
             var layout = ConsolePresenter.CalculateStatusActivityLayout(activity, item.Width);
             var maximumContext = Math.Max(0, item.Width - 1) - layout.Width;
-            var clipped = ConsolePresenter.ClipStatusWarning(
-                warning,
-                context.Length,
-                maximumContext);
+            var (visibleLength, _, _) = ConsolePresenter.FitStatusContext(context, maximumContext);
+            var clipped = ConsolePresenter.ClipStatusWarning(warning, visibleLength);
 
             Assert.Equal(item.WarningLength, clipped?.Length ?? 0);
             if (clipped is not null)
@@ -1707,12 +1709,26 @@ internal static class ThemeTests
             ],
             new StatusWarning(context.IndexOf("1.2", StringComparison.Ordinal), 3));
 
+        const string activity = " Act: \u001b[37;46m2\u001b[30;46m,\u001b[92;46m3\u001b[0m";
         var row = ConsolePresenter.FormatStatusBarRow(status, theme, 60);
         var expected =
             "\u001b[30;46mEFNet[Lag:\u001b[93;46m1.2" +
-            "\u001b[30;46m]" + new string(' ', 36) +
-            " Act: \u001b[37;46m2\u001b[30;46m,\u001b[92;46m3\u001b[0m";
+            "\u001b[30;46m]" + new string(' ', 36) + activity;
         Assert.Equal(expected, row);
+
+        const string unicodeContext = "界[Lag:10+]界界";
+        var unicodeStatus = status with
+        {
+            Fields = [unicodeContext],
+            Warning = new StatusWarning(unicodeContext.IndexOf("10+", StringComparison.Ordinal), 3)
+        };
+
+        Assert.Equal(
+            "\u001b[30;46m界[Lag:\u001b[93;46m1\u001b[30;46m…" + activity,
+            ConsolePresenter.FormatStatusBarRow(unicodeStatus, theme, 19));
+        Assert.Equal(
+            "\u001b[30;46m界[Lag:\u001b[93;46m10+\u001b[30;46m]… " + activity,
+            ConsolePresenter.FormatStatusBarRow(unicodeStatus, theme, 23));
     }
 
     private static void ShortStatusBarRowFillsUsableWidth()
@@ -1740,10 +1756,12 @@ internal static class ThemeTests
 
         Assert.Equal(
             "\u001b[30;46mHi" + new string(' ', 7) + "\u001b[0m",
-            ConsolePresenter.FormatTopicBarRow("Hi", null, theme, 10));
+            ConsolePresenter.FormatTopicBarRow(
+                BufferHeaderComposer.Compose(new BufferHeaderModel("Hi", []), 9)!, theme));
         Assert.Equal(
             "\u001b[30;46mABCDEF...\u001b[0m",
-            ConsolePresenter.FormatTopicBarRow("ABCDEFGHIJK", null, theme, 10));
+            ConsolePresenter.FormatTopicBarRow(
+                BufferHeaderComposer.Compose(new BufferHeaderModel("ABCDEFGHIJK", []), 9)!, theme));
     }
 
     private static void TopicBarLinksPreserveFormatting()
@@ -1755,14 +1773,28 @@ internal static class ThemeTests
         };
         const string url = "https://example.test/path";
         var formatted = IrcTextFormatting.Parse("\u000304\u001f" + url);
-        var row = ConsolePresenter.FormatTopicBarRow(
-            formatted.PlainText, formatted, theme, 16);
+        var header = BufferHeaderComposer.Compose(
+            new BufferHeaderModel(formatted.PlainText, [], formatted), 15)!;
+        var row = ConsolePresenter.FormatTopicBarRow(header, theme);
         var expected =
             "\u001b[91;46m\u001b[4m" +
             "\u001b]8;;" + url + "\u001b\\https://exam\u001b]8;;\u001b\\" +
             "\u001b[0m\u001b[30;46m...\u001b[0m";
 
         Assert.Equal(expected, row);
+        var unicode = IrcTextFormatting.Parse("\u000304\u001f  界e\u0301 👩‍💻 " + url);
+        var unicodeModel = new BufferHeaderModel(unicode.PlainText, [], unicode);
+        var linked = BufferHeaderComposer.Compose(unicodeModel, 20)!;
+        Assert.Equal(
+            "\u001b[91;46m\u001b[4m界e\u0301 👩‍💻 " +
+            "\u001b]8;;" + url + "\u001b\\https://ex\u001b]8;;\u001b\\" +
+            "\u001b[0m\u001b[30;46m...\u001b[0m",
+            ConsolePresenter.FormatTopicBarRow(linked, theme));
+
+        var narrow = BufferHeaderComposer.Compose(unicodeModel, 8)!;
+        Assert.Equal(
+            "\u001b[91;46m\u001b[4m界e\u0301 \u001b[0m\u001b[30;46m... \u001b[0m",
+            ConsolePresenter.FormatTopicBarRow(narrow, theme));
     }
 
     private static void LinksDefaultsToStatus()
