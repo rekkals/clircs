@@ -66,22 +66,24 @@ internal sealed partial class ClientApplication
         });
     }
 
-    private void RedrawActiveBuffer(SessionEvent? pendingEvent = null)
+    private void RedrawActiveBuffer(SessionEvent? pendingEvent = null, int? width = null)
     {
         var (session, buffer) = ActiveDisplayWindowSnapshot();
         if (buffer is not null)
         {
-            RedrawActiveBuffer(session, buffer, pendingEvent);
+            RedrawActiveBuffer(session, buffer, pendingEvent, width);
         }
     }
 
     private void RedrawActiveBuffer(
         IrcNetworkSession? session,
         BufferState buffer,
-        SessionEvent? pendingEvent)
+        SessionEvent? pendingEvent,
+        int? width = null)
     {
+        var redrawWidth = width ?? _presenter.OutputWidth;
         var chrome = BuildWindowChrome(session, buffer);
-        var viewportRows = _presenter.ViewportContentRowsFor(chrome.Header);
+        var viewportRows = _presenter.ViewportContentRowsFor(chrome.Header, redrawWidth);
         var viewport = _windowStates.ViewportSnapshot(
             buffer.Id, viewportRows, dateChange: _preferences.DateChange);
         var displayHistory = DateChangeSeparators.ForHistory(
@@ -90,50 +92,49 @@ internal sealed partial class ClientApplication
         var pendingRows = 0;
         if (pendingEvent is not null)
         {
-            pendingRows = _presenter.MeasureEventRows(pendingEvent, buffer.Name);
+            pendingRows = MeasureRows(pendingEvent);
             var previousTimestamp = DateChangeSeparators.PreviousTimestamp(
                 viewport.History, viewport.History.Length);
             if (_preferences.DateChange &&
                 DateChangeSeparators.Before(pendingEvent, previousTimestamp) is { } separator)
             {
-                pendingRows += _presenter.MeasureEventRows(separator, buffer.Name);
+                pendingRows += MeasureRows(separator);
             }
         }
 
         var offset = viewport.ScrollOffset;
         if (offset > 0)
         {
-            var totalRows = displayHistory.Sum(item => _presenter.MeasureEventRows(item, buffer.Name));
+            var totalRows = displayHistory.Sum(MeasureRows);
             offset = Math.Clamp(offset, 0, Math.Max(0, totalRows - viewportRows));
         }
         _windowStates.SetScrollOffsetIfActive(buffer.Id, offset);
-        var history = VisibleHistory(displayHistory, offset, viewportRows, buffer.Name, pendingRows);
+        var history = VisibleHistory(displayHistory, offset, viewportRows, pendingRows, MeasureRows);
 
         var outputRows = history.Sum(slice => slice.TakeRows) + pendingRows;
         _presenter.Redraw(chrome, outputRows, () =>
         {
             foreach (var slice in history)
             {
-                _presenter.EventRows(slice.Item, buffer.Name, slice.SkipRows, slice.TakeRows);
+                _presenter.EventRows(
+                    slice.Item, buffer.Name, slice.SkipRows, slice.TakeRows, redrawWidth);
             }
-        });
+        }, width: redrawWidth);
+
+        int MeasureRows(SessionEvent item) => _presenter.MeasureEventRows(item, buffer.Name, redrawWidth);
     }
 
-    private ViewportHistory.Slice<SessionEvent>[] VisibleHistory(
+    private static ViewportHistory.Slice<SessionEvent>[] VisibleHistory(
         IReadOnlyList<SessionEvent> history,
         int offset,
         int viewportRows,
-        string bufferName,
-        int pendingRows)
+        int pendingRows,
+        Func<SessionEvent, int> measureRows)
     {
         var budget = Math.Max(0, viewportRows - pendingRows);
         if (budget == 0) return [];
 
-        return ViewportHistory.SelectRows(
-            history,
-            offset,
-            budget,
-            sessionEvent => _presenter.MeasureEventRows(sessionEvent, bufferName)).ToArray();
+        return ViewportHistory.SelectRows(history, offset, budget, measureRows).ToArray();
     }
 
     private void ScrollActiveViewport(int direction)
@@ -147,12 +148,14 @@ internal sealed partial class ClientApplication
             viewport.History, viewport.PreviousTimestamp, _preferences.DateChange);
         var rowBudget = Math.Max(1, _presenter.ViewportContentRows);
         var pageSize = Math.Max(1, rowBudget - 4);
-        var totalRows = displayHistory.Sum(sessionEvent => _presenter.MeasureEventRows(sessionEvent, buffer.Name));
+        var width = _presenter.OutputWidth;
+        var totalRows = displayHistory.Sum(
+            sessionEvent => _presenter.MeasureEventRows(sessionEvent, buffer.Name, width));
         var maximumOffset = Math.Max(0, totalRows - rowBudget);
         if (!_windowStates.SetScrollOffsetIfActive(buffer.Id, direction > 0
                 ? Math.Min(maximumOffset, viewport.ScrollOffset + pageSize)
                 : Math.Max(0, viewport.ScrollOffset - pageSize))) return;
-        RedrawActiveBuffer();
+        RedrawActiveBuffer(width: width);
     }
 
     private void ResizeActiveViewport()

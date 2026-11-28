@@ -1,6 +1,8 @@
+using System.Globalization;
+
 namespace Clircs.ConsoleClient;
 
-internal sealed record WrappedTerminalLine(string Leading, string Text);
+internal sealed record WrappedTerminalLine(string Leading, string Text, int TextOffset);
 
 internal static class TerminalWordWrapper
 {
@@ -16,38 +18,115 @@ internal static class TerminalWordWrapper
         leading ??= string.Empty;
         continuationLeading ??= string.Empty;
         text ??= string.Empty;
+
         var lineWidth = Math.Max(2, width - 1);
+        var firstAvailable = Math.Max(1, lineWidth - TerminalText.MeasureColumns(leading));
+        var continuationAvailable =
+            Math.Max(1, lineWidth - TerminalText.MeasureColumns(continuationLeading));
         var lines = new List<WrappedTerminalLine>();
-        var logicalLines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-        var first = true;
-        foreach (var logicalLine in logicalLines)
+        IReadOnlyList<TerminalHyperlinkSpan>? links = null;
+
+        var logicalStart = 0;
+        while (true)
         {
-            var remaining = logicalLine;
+            var newline = text.AsSpan(logicalStart).IndexOfAny('\r', '\n');
+            var logicalEnd = newline < 0 ? text.Length : logicalStart + newline;
+            var start = logicalStart;
+
             do
             {
+                var first = lines.Count == 0;
                 var lineLeading = first ? leading : continuationLeading;
-                var available = Math.Max(1, lineWidth - lineLeading.Length);
-                if (remaining.Length <= available)
+                var available = first ? firstAvailable : continuationAvailable;
+                var remaining = text.AsSpan(start, logicalEnd - start);
+                var (fittedLength, trimmedLength, wordBreak, wordLength) = FitRow(remaining, available);
+
+                if (fittedLength == remaining.Length)
                 {
-                    lines.Add(new WrappedTerminalLine(lineLeading, remaining));
-                    first = false;
+                    lines.Add(new WrappedTerminalLine(lineLeading, text[start..logicalEnd], start));
                     break;
                 }
 
-                var split = remaining.LastIndexOf(' ', available - 1, available);
-                if (split > 0 && TerminalHyperlinkDetector.Find(remaining)
-                    .Any(link => link.Start < available && link.Start + link.Length > available))
+                if (fittedLength == 0)
                 {
-                    split = available;
+                    if (first && continuationAvailable > available)
+                    {
+                        lines.Add(new WrappedTerminalLine(lineLeading, string.Empty, start));
+                        continue;
+                    }
+
+                    // A fixed indent can leave too little room even on a fresh row.
+                    // Consume one whole grapheme so wrapping still makes progress.
+                    fittedLength = StringInfo.GetNextTextElementLength(remaining);
+                    trimmedLength = fittedLength;
                 }
-                if (split <= 0) split = available;
-                lines.Add(new WrappedTerminalLine(lineLeading, remaining[..split].TrimEnd()));
-                remaining = remaining[split..].TrimStart();
-                first = false;
-            } while (remaining.Length > 0);
+
+                var next = start + fittedLength;
+                var textLength = trimmedLength;
+                if (wordBreak > 0 &&
+                    !(links ??= TerminalHyperlinkDetector.Find(text)).Any(
+                        link => link.Start < next && link.Start + link.Length > next))
+                {
+                    next = start + wordBreak;
+                    textLength = wordLength;
+                }
+
+                lines.Add(new WrappedTerminalLine(lineLeading, text.Substring(start, textLength), start));
+                start = SkipWrapWhitespace(text, next, logicalEnd);
+            } while (start < logicalEnd);
+
+            if (logicalEnd == text.Length) break;
+
+            logicalStart = logicalEnd + 1;
+            if (text[logicalEnd] == '\r' && logicalStart < text.Length && text[logicalStart] == '\n')
+            {
+                logicalStart++;
+            }
         }
 
-        if (lines.Count == 0) lines.Add(new WrappedTerminalLine(leading, string.Empty));
         return lines;
+    }
+
+    private static (int FittedLength, int TrimmedLength, int WordBreak, int WordLength) FitRow(
+        ReadOnlySpan<char> text,
+        int available)
+    {
+        var length = 0;
+        var columns = 0;
+        var trimmedLength = 0;
+        var wordBreak = -1;
+        var wordLength = 0;
+
+        while (length < text.Length)
+        {
+            var graphemeLength = StringInfo.GetNextTextElementLength(text[length..]);
+            var grapheme = text.Slice(length, graphemeLength);
+            var graphemeColumns = grapheme[0] == '\t' ? 1 : TerminalText.MeasureGrapheme(grapheme);
+            if (columns + graphemeColumns > available) break;
+
+            if (grapheme.Length == 1 && grapheme[0] == ' ')
+            {
+                wordBreak = length;
+                wordLength = trimmedLength;
+            }
+
+            length += graphemeLength;
+            columns += graphemeColumns;
+            if (!grapheme.IsWhiteSpace()) trimmedLength = length;
+        }
+
+        return (length, trimmedLength, wordBreak, wordLength);
+    }
+
+    private static int SkipWrapWhitespace(string text, int start, int end)
+    {
+        while (start < end)
+        {
+            var graphemeLength = StringInfo.GetNextTextElementLength(text.AsSpan(start, end - start));
+            if (!text.AsSpan(start, graphemeLength).IsWhiteSpace()) break;
+            start += graphemeLength;
+        }
+
+        return start;
     }
 }

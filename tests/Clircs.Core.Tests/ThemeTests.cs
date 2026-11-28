@@ -56,6 +56,7 @@ internal static class ThemeTests
         suite.Add("viewport paging slices large NAMES grids instead of repeating them", ViewportPagingSlicesNamesGrid);
         suite.Add("viewport paging slices large field boxes instead of repeating them", ViewportPagingSlicesFieldBoxes);
         suite.Add("field columns adapt to width without losing values", FieldColumnsAdaptToWidth);
+        suite.Add("Unicode notice paging draws the selected wrapped row", UnicodeNoticePagingUsesWrappedRows);
         suite.Add("viewport paging preserves the exact original presentation rows", ViewportPagingPreservesExactPresentationRows);
         suite.Add("viewport paging retains mixed fields and tables", ViewportPagingRetainsMixedPresentations);
         suite.Add("transient viewport events replace one history entry and become permanent", TransientViewportEventsReplaceInPlace);
@@ -2209,6 +2210,42 @@ internal static class ThemeTests
         }
     }
 
+    private static void UnicodeNoticePagingUsesWrappedRows()
+    {
+        const string bufferName = "#界";
+        const int width = 28;
+        var presenter = new ConsolePresenter();
+        presenter.SetTheme(TerminalTheme.BuiltIns["clircs"] with { ShowBufferName = true });
+        var formatted = IrcTextFormatting.Parse("ab\u0002👩‍💻界e\u0301");
+        var notice = new SessionEvent(
+            NetworkSessionId.New(),
+            BufferId.New(),
+            SessionEventKind.Notice,
+            $"-nick- {formatted.PlainText}",
+            DateTimeOffset.UnixEpoch,
+            new Dictionary<string, string?>
+            {
+                ["nick"] = "nick",
+                ["message"] = formatted.PlainText
+            },
+            FormattedContent: formatted);
+
+        var full = CaptureRows(() => presenter.EventRows(notice, bufferName, 0, int.MaxValue, width));
+        Assert.Equal(2, full.Length);
+        Assert.True(full[0].EndsWith("[#界] -nick- ab", StringComparison.Ordinal));
+        Assert.Equal("👩‍💻界e\u0301", full[1]);
+        Assert.Equal(full.Length, presenter.MeasureEventRows(notice, bufferName, width));
+
+        var page = ViewportHistory.SelectRows(
+            new[] { notice }, 0, 1,
+            item => presenter.MeasureEventRows(item, bufferName, width)).Single();
+        Assert.Equal(1, page.SkipRows);
+
+        var drawn = CaptureRows(() => presenter.EventRows(
+            page.Item, bufferName, page.SkipRows, page.TakeRows, width));
+        Assert.Equal(full[1], drawn.Single());
+    }
+
     private static void ViewportPagingPreservesExactPresentationRows()
     {
         var presenter = new ConsolePresenter();
@@ -2250,7 +2287,18 @@ internal static class ThemeTests
                     new PresentationField("Name", "EFnet"),
                     new PresentationField("Autojoin", "#one, #two")
                 ],
-                AutoFieldColumns: true)
+                AutoFieldColumns: true),
+            new("Unicode",
+                Fields: [new("界界", "e\u0301"), new("A", "ok")],
+                Table: new PresentationTable(
+                    ["名", "Value"],
+                    [["界", "\u0002👩‍💻界e\u0301"]],
+                    MaximumWidths: [4, 4]),
+                Grid: ["界界👩‍💻"],
+                BracketGridCells: true,
+                GridColumns: 1,
+                GridColumnWidth: 8,
+                Summary: new string('x', 15) + new string('界', 15))
         ];
 
         blocks = [.. blocks, blocks[0] with { AutoFieldColumns = true }];
@@ -2264,7 +2312,9 @@ internal static class ThemeTests
                 block.Title,
                 DateTimeOffset.Now,
                 Presentation: block);
-            var originalRows = CaptureRows(() => presenter.Event(sessionEvent, "status"));
+            var width = block.Title == "Unicode" ? 30 : presenter.OutputWidth;
+            var originalRows = CaptureRows(() => presenter.EventRows(
+                sessionEvent, "status", 0, int.MaxValue, width));
 
             if (block.Title == "Network Status")
             {
@@ -2281,7 +2331,15 @@ internal static class ThemeTests
 
             if (block.AutoFieldColumns)
             {
-                Assert.Equal(originalRows.Length, presenter.MeasureEventRows(sessionEvent, "status"));
+                Assert.Equal(originalRows.Length, presenter.MeasureEventRows(sessionEvent, "status", width));
+                if (block.Title == "Unicode")
+                {
+                    Assert.True(originalRows.Any(row => row.EndsWith("A     ok", StringComparison.Ordinal)));
+                    Assert.True(originalRows.Any(row => row.EndsWith("[ 界…  ]", StringComparison.Ordinal)));
+                    Assert.True(originalRows.Any(row => row.EndsWith("界  👩‍💻…   ", StringComparison.Ordinal)));
+                    Assert.Equal(new string('界', 14), originalRows[^3]);
+                    Assert.Equal("界", originalRows[^2]);
+                }
             }
 
             (int Skip, int Take)[] slices =
@@ -2296,33 +2354,33 @@ internal static class ThemeTests
             foreach (var slice in slices)
             {
                 var actual = CaptureRows(() => presenter.EventRows(
-                    sessionEvent, "status", slice.Skip, slice.Take));
+                    sessionEvent, "status", slice.Skip, slice.Take, width));
                 var expected = originalRows.Skip(slice.Skip).Take(slice.Take);
 
                 Assert.True(actual.SequenceEqual(expected),
                     $"Incorrect rows for '{block.Title}', skip {slice.Skip}, take {slice.Take}.");
             }
         }
+    }
 
-        static string[] CaptureRows(Action render)
+    private static string[] CaptureRows(Action render)
+    {
+        var previous = Console.Out;
+        using var writer = new StringWriter();
+        try
         {
-            var previous = Console.Out;
-            using var writer = new StringWriter();
-            try
-            {
-                Console.SetOut(writer);
-                render();
-            }
-            finally
-            {
-                Console.SetOut(previous);
-            }
-
-            var text = writer.ToString();
-            return text.Length == 0
-                ? []
-                : text.Split(Environment.NewLine)[..^1];
+            Console.SetOut(writer);
+            render();
         }
+        finally
+        {
+            Console.SetOut(previous);
+        }
+
+        var text = writer.ToString();
+        return text.Length == 0
+            ? []
+            : text.Split(Environment.NewLine)[..^1];
     }
 
     private static void ViewportPagingSlicesNamesGrid()
@@ -2451,6 +2509,16 @@ internal static class ThemeTests
         var longWord = TerminalWordWrapper.Wrap(string.Empty, "abcdefghijkl", 7);
         Assert.True(longWord.Count > 1);
         Assert.Equal("abcdefghijkl", string.Concat(longWord.Select(line => line.Text)));
+
+        const string emoji = "\U0001F469\u200D\U0001F4BB";
+        var unicode = TerminalWordWrapper.Wrap("界", "a" + emoji + "  界e\u0301\r\n\r\n界", width: 5);
+
+        Assert.Equal(5, unicode.Count);
+        Assert.Equal(new WrappedTerminalLine("界", "a", 0), unicode[0]);
+        Assert.Equal(new WrappedTerminalLine("", emoji, 1), unicode[1]);
+        Assert.Equal(new WrappedTerminalLine("", "界e\u0301", 8), unicode[2]);
+        Assert.Equal(new WrappedTerminalLine("", "", 13), unicode[3]);
+        Assert.Equal(new WrappedTerminalLine("", "界", 15), unicode[4]);
     }
 
     private static void WrappedUrlsRetainCompleteTarget()

@@ -327,15 +327,15 @@ internal static class DateChangeTests
             using var writer = new StringWriter();
             Console.SetOut(writer);
 
-            presenter.DateChangeRows(separator, "#clircs", 0, 1, 24);
+            presenter.EventRows(separator, "#clircs", 0, 1, 24);
             Assert.Equal("[00:00:00] Date:" + Environment.NewLine, writer.ToString());
 
             writer.GetStringBuilder().Clear();
-            presenter.DateChangeRows(separator, "#clircs", 1, 1, 24);
+            presenter.EventRows(separator, "#clircs", 1, 1, 24);
             Assert.Equal("2026-10-22" + Environment.NewLine, writer.ToString());
 
             writer.GetStringBuilder().Clear();
-            presenter.DateChangeRows(separator, "#clircs", 0, 1, 120);
+            presenter.EventRows(separator, "#clircs", 0, 1, 120);
             Assert.Equal(
                 "[00:00:00] Date: 2026-10-22" + Environment.NewLine,
                 writer.ToString());

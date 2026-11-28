@@ -723,7 +723,7 @@ internal static class ScriptWindowTests
 
             foreach (var width in new[] { 32, 67, 120, 200 })
             {
-                var full = CaptureScriptRows(() => presenter.ScriptOutputRows(
+                var full = CaptureScriptRows(() => presenter.EventRows(
                     sessionEvent, bufferName, 0, int.MaxValue, width));
 
                 Assert.Equal(
@@ -748,7 +748,7 @@ internal static class ScriptWindowTests
 
                 foreach (var slice in slices)
                 {
-                    var actual = CaptureScriptRows(() => presenter.ScriptOutputRows(
+                    var actual = CaptureScriptRows(() => presenter.EventRows(
                         sessionEvent, bufferName, slice.Skip, slice.Take, width));
                     var expected = full
                         .Skip(Math.Max(0, slice.Skip))

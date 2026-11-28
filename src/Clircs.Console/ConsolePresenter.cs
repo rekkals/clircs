@@ -77,11 +77,13 @@ internal sealed class ConsolePresenter
         ? Math.Max(1, Console.WindowHeight - 2 - (_topicBar is null ? 0 : 1))
         : 50;
 
-    public int ViewportContentRowsFor(BufferHeaderModel header)
+    internal int OutputWidth => EffectiveWidth(null);
+
+    public int ViewportContentRowsFor(BufferHeaderModel header, int width)
     {
         if (!HasInteractiveConsole) return 50;
-        var width = Math.Max(1, Console.BufferWidth - 1);
-        var hasHeader = BufferHeaderComposer.Compose(header, width, _theme.HeaderSeparator) is not null;
+        var headerWidth = Math.Max(1, width - 1);
+        var hasHeader = BufferHeaderComposer.Compose(header, headerWidth, _theme.HeaderSeparator) is not null;
         return ContentRowsForHeight(Console.WindowHeight, hasHeader);
     }
 
@@ -184,13 +186,13 @@ internal sealed class ConsolePresenter
         }
     }
 
-    private void ApplyChromeUnsafe(WindowChromeModel model)
+    private void ApplyChromeUnsafe(WindowChromeModel model, int? width = null)
     {
         _normalPrompt = model.Prompt;
         _bufferHeader = model.Header;
         _topicBar = BufferHeaderComposer.Compose(
             model.Header,
-            HasInteractiveConsole ? Math.Max(1, Console.BufferWidth - 1) : 119,
+            Math.Max(1, EffectiveWidth(width) - 1),
             _theme.HeaderSeparator);
         _statusBar = model.Status;
         if (_readingInput && !_specialInputActive)
@@ -223,20 +225,21 @@ internal sealed class ConsolePresenter
         }
     }
 
-    public void About()
+    public void About(int? width = null)
     {
         lock (_consoleLock)
         {
             BeginOutputUnsafe();
-            WriteStartupBlockUnsafe();
+            WriteStartupBlockUnsafe(width);
             EndOutputUnsafe();
         }
     }
 
-    private void WriteStartupBlockUnsafe()
+    private void WriteStartupBlockUnsafe(int? width = null)
     {
+        var consoleWidth = EffectiveWidth(width);
         WriteStartupLineUnsafe(string.Empty, _theme.Normal);
-        if (HasInteractiveConsole && Console.BufferWidth >= 45)
+        if (HasInteractiveConsole && consoleWidth >= 45)
         {
             WriteStartupLogo();
         }
@@ -244,7 +247,7 @@ internal sealed class ConsolePresenter
         {
             WriteStartupLineUnsafe("clircs", _theme.Accent);
         }
-        WriteStartupQuoteUnsafe(ProductInfo.StartupQuote);
+        WriteStartupQuoteUnsafe(ProductInfo.StartupQuote, consoleWidth);
         WriteStartupLineUnsafe(string.Empty, _theme.Normal);
         WriteStartupLineUnsafe(ProductInfo.DisplayName, _theme.Dim);
         WriteStartupLineUnsafe(WindowsVersionDisplay.Current, _theme.Dim);
@@ -302,85 +305,17 @@ internal sealed class ConsolePresenter
         }
     }
 
-    private void WriteStartupQuoteUnsafe(string? quote)
+    private void WriteStartupQuoteUnsafe(string? quote, int width)
     {
         quote = TerminalTextSanitizer.Sanitize(quote ?? string.Empty).Trim();
         if (quote.Length == 0) return;
-        var width = HasInteractiveConsole ? Math.Max(2, Console.BufferWidth) : 120;
         if (quote.Length >= width) quote = quote[..Math.Max(1, width - 1)];
         var indent = HasInteractiveConsole ? Math.Min(16, Math.Max(2, width - quote.Length - 1)) : 4;
         WriteStartupLineUnsafe(new string(' ', indent) + quote, ConsoleColor.Blue);
     }
 
-    public void Event(SessionEvent sessionEvent, string bufferName)
-    {
-        var semantics = SessionEventPresentation.From(sessionEvent);
-        if (IsStartupEvent(sessionEvent))
-        {
-            About();
-            return;
-        }
-        if (sessionEvent.Presentation is { } presentation)
-        {
-            WritePresentation(sessionEvent, bufferName, presentation);
-            return;
-        }
-
-        if (sessionEvent.IsHighlighted &&
-            sessionEvent.Kind is SessionEventKind.Message or SessionEventKind.Action &&
-            semantics.Nick is { } highlightedNick && semantics.Message is { } highlightedMessage)
-        {
-            WriteHighlightEvent(
-                sessionEvent,
-                bufferName,
-                highlightedNick,
-                highlightedMessage,
-                sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(highlightedMessage));
-            return;
-        }
-
-        var text = FormatSemanticEvent(sessionEvent);
-        var prefix = EventPrefix(sessionEvent, bufferName);
-        if (sessionEvent.Kind == SessionEventKind.Message &&
-            semantics.Nick is { } nick && semantics.Message is { } message)
-        {
-            var nickPrefix = _theme.ShowNickPrefix ? semantics.NickPrefix : null;
-            WriteWrappedFormattedEvent(
-                $"{prefix}<{nickPrefix}{nick}> ",
-                sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(message),
-                _theme.EventColor(sessionEvent));
-        }
-        else if (sessionEvent.Kind == SessionEventKind.Action &&
-                 semantics.Nick is { } actionNick && semantics.Message is { } actionMessage)
-        {
-            WriteWrappedFormattedEvent(
-                $"{prefix}* {actionNick} ",
-                sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(actionMessage),
-                _theme.EventColor(sessionEvent));
-        }
-        else if (sessionEvent.Kind == SessionEventKind.Notice &&
-                 semantics.Subtype != SessionEventSubtype.Ctcp &&
-                 semantics.Nick is { } noticeNick && semantics.Message is { } noticeMessage)
-        {
-            WriteWrappedFormattedEvent(
-                $"{prefix}-{noticeNick}- ",
-                sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(noticeMessage),
-                _theme.EventColor(sessionEvent));
-        }
-        else if (sessionEvent.FormattedContent is { } formattedContent &&
-                 text.EndsWith(formattedContent.PlainText, StringComparison.Ordinal))
-        {
-            var leadingText = text[..(text.Length - formattedContent.PlainText.Length)];
-            WriteWrappedFormattedEvent(
-                prefix + leadingText,
-                formattedContent,
-                _theme.EventColor(sessionEvent));
-        }
-        else
-        {
-            WriteWrappedEvent(prefix, text, _theme.EventColor(sessionEvent));
-        }
-    }
+    public void Event(SessionEvent sessionEvent, string bufferName) =>
+        EventRows(sessionEvent, bufferName, skipRows: 0, takeRows: int.MaxValue);
 
     // Socket delivery groups short bursts before they reach the terminal. Holding the
     // console lock for one bounded group lets every line remain visible while the input,
@@ -416,80 +351,34 @@ internal sealed class ConsolePresenter
         }
     }
 
-    public void EventRows(SessionEvent sessionEvent, string bufferName, int skipRows, int takeRows)
+    public void EventRows(
+        SessionEvent sessionEvent,
+        string bufferName,
+        int skipRows,
+        int takeRows,
+        int? width = null)
     {
         if (takeRows <= 0) return;
         skipRows = Math.Max(0, skipRows);
+        var consoleWidth = EffectiveWidth(width);
 
-        var totalRows = MeasureEventRows(sessionEvent, bufferName);
-        if (skipRows >= totalRows) return;
-
-        if (skipRows == 0 && takeRows >= totalRows)
+        if (IsStartupEvent(sessionEvent))
         {
-            Event(sessionEvent, bufferName);
-            return;
-        }
+            if (skipRows < StartupRows(consoleWidth))
+            {
+                About(consoleWidth);
+            }
 
-        if (sessionEvent.Fields?.GetValueOrDefault("event") == "datechange")
-        {
-            DateChangeRows(sessionEvent, bufferName, skipRows, takeRows);
             return;
         }
 
         if (sessionEvent.Presentation is { } block)
         {
-            WritePresentation(sessionEvent, bufferName, block, skipRows, takeRows);
+            WritePresentation(sessionEvent, bufferName, block, skipRows, takeRows, consoleWidth);
             return;
         }
 
-        if (sessionEvent.Fields?.GetValueOrDefault("event") == "script.output")
-        {
-            ScriptOutputRows(sessionEvent, bufferName, skipRows, takeRows);
-            return;
-        }
-
-        // Preserve ordinary event formatting at a viewport boundary.
-        Event(sessionEvent, bufferName);
-    }
-
-    internal void ScriptOutputRows(
-        SessionEvent sessionEvent,
-        string bufferName,
-        int skipRows,
-        int takeRows,
-        int? width = null)
-    {
-        if (takeRows <= 0) return;
-
-        var formatted = sessionEvent.FormattedContent
-            ?? IrcTextFormatting.Parse(sessionEvent.Text);
-        WriteWrappedFormattedEvent(
-            EventPrefix(sessionEvent, bufferName),
-            formatted,
-            _theme.EventColor(sessionEvent),
-            skipRows,
-            takeRows,
-            width);
-    }
-
-    internal void DateChangeRows(
-        SessionEvent sessionEvent,
-        string bufferName,
-        int skipRows,
-        int takeRows,
-        int? width = null)
-    {
-        var rows = TerminalWordWrapper.Wrap(
-            EventPrefix(sessionEvent, bufferName),
-            sessionEvent.Text,
-            EffectiveWidth(width));
-        RunEventBatch(() =>
-        {
-            foreach (var row in rows.Skip(skipRows).Take(takeRows))
-            {
-                WriteLine(row.Leading + row.Text, _theme.EventColor(sessionEvent));
-            }
-        });
+        WriteWrappedEventRows(sessionEvent, bufferName, skipRows, takeRows, consoleWidth);
     }
 
     public void Result(string message, bool success = true) =>
@@ -942,14 +831,14 @@ internal sealed class ConsolePresenter
         }
     }
 
-    public void Redraw(WindowChromeModel chrome, int outputRows, Action draw)
+    public void Redraw(WindowChromeModel chrome, int outputRows, Action draw, int? width = null)
     {
         ArgumentNullException.ThrowIfNull(chrome);
         ArgumentNullException.ThrowIfNull(draw);
         lock (_consoleLock)
         {
             if (_chromeVisible) ClearInputUnsafe();
-            ApplyChromeUnsafe(chrome);
+            ApplyChromeUnsafe(chrome, width);
             if (HasInteractiveConsole) Console.Clear();
             if (HasInteractiveConsole && outputRows > 0)
             {
@@ -988,139 +877,32 @@ internal sealed class ConsolePresenter
 
     internal int MeasureEventRows(SessionEvent sessionEvent, string bufferName, int? width = null)
     {
-        var semantics = SessionEventPresentation.From(sessionEvent);
         var consoleWidth = EffectiveWidth(width);
         if (IsStartupEvent(sessionEvent)) return StartupRows(consoleWidth);
         if (sessionEvent.Presentation is not { } block)
         {
-            var text = FormatSemanticEvent(sessionEvent);
-            var eventPrefix = EventPrefix(sessionEvent, bufferName);
-            if (sessionEvent.Kind is SessionEventKind.Message or SessionEventKind.Action &&
-                semantics.Nick is { } nick && semantics.Message is { } message)
-            {
-                var isAction = sessionEvent.Kind == SessionEventKind.Action;
-                var nickPrefix = !isAction && _theme.ShowNickPrefix ? semantics.NickPrefix : null;
-                var sourceText = sessionEvent.IsHighlighted &&
-                    semantics.IsHighlightEcho && semantics.Source is { } source
-                    ? $"[{source}] "
-                    : string.Empty;
-                var leading = isAction
-                    ? $"{eventPrefix}{sourceText}* {nick} "
-                    : $"{eventPrefix}{sourceText}<{nickPrefix}{nick}> ";
-                return TerminalWordWrapper.Wrap(leading, message, consoleWidth).Count;
-            }
-            return TerminalWordWrapper.Wrap(eventPrefix, text, consoleWidth).Count;
+            return WrapEvent(sessionEvent, bufferName, consoleWidth).Lines.Count;
         }
 
-        var prefix = EventPrefix(sessionEvent, bufferName);
-        var sideLength = prefix.Length + _theme.InfoSide.Length;
-        var titleHighlightIsInline = TitleContainsHighlight(block);
-        var rows = PresentationRowsForLength(
-            prefix.Length + _theme.InfoTop.Length + block.Title.Length +
-            (string.IsNullOrWhiteSpace(block.TitleHighlight) || titleHighlightIsInline
-                ? 0
-                : 1 + block.TitleHighlight.Length),
-            consoleWidth);
-
-        var fieldLayout = CalculateFieldLayout(block, consoleWidth - sideLength - 1);
-        if (fieldLayout is not null)
-        {
-            rows += fieldLayout.RowCount;
-        }
-        else if (block.Fields is { Count: > 0 })
-        {
-            var labelWidth = PresentationFieldLabelWidth(block);
-            var fieldLeading = new string(' ', sideLength + labelWidth + 2);
-            foreach (var field in block.Fields)
-            {
-                if (field.BlankLineBefore)
-                    rows += PresentationRowsForLength(sideLength, consoleWidth);
-
-                if (field.IsSectionHeading)
-                {
-                    var headingLeading = new string(' ', sideLength + 1);
-                    foreach (var line in TerminalWordWrapper.Wrap(
-                        headingLeading, headingLeading, field.Label, consoleWidth))
-                    {
-                        rows += PresentationRowsForLength(
-                            sideLength + 1 + line.Text.Length, consoleWidth);
-                    }
-                    continue;
-                }
-
-                var wrapped = TerminalWordWrapper.Wrap(
-                    fieldLeading, fieldLeading, field.Value, consoleWidth);
-                for (var index = 0; index < wrapped.Count; index++)
-                {
-                    var actualLabelWidth = index == 0
-                        ? Math.Max(labelWidth, field.Label.Length)
-                        : labelWidth;
-                    rows += PresentationRowsForLength(
-                        sideLength + actualLabelWidth + 2 + wrapped[index].Text.Length,
-                        consoleWidth);
-                }
-            }
-        }
-
-        if (block.Grid is { Count: > 0 } grid)
-        {
-            var calculated = CalculateGridLayout(
-                grid, prefix.Length, consoleWidth, block.BracketGridCells);
-            var columnWidth = block.GridColumnWidth ?? calculated.ColumnWidth;
-            var columns = block.GridColumns ?? calculated.Columns;
-            var bracketWidth = block.BracketGridCells
-                ? _theme.GridOpen.Length + _theme.GridClose.Length
-                : 0;
-
-            for (var offset = 0; offset < grid.Count; offset += columns)
-            {
-                var cells = Math.Min(columns, grid.Count - offset);
-                var length = sideLength;
-                if (block.BracketGridCells)
-                {
-                    length += cells * (Math.Max(1, columnWidth - bracketWidth) + bracketWidth);
-                }
-                else
-                {
-                    length += (cells - 1) * columnWidth +
-                        Math.Min(columnWidth, grid[offset + cells - 1].Length);
-                }
-                rows += PresentationRowsForLength(length, consoleWidth);
-            }
-        }
-
-        if (block.Table is { } table)
-        {
-            var layout = CalculateTableLayout(
-                table, Math.Max(20, consoleWidth - sideLength - 1));
-            var rowLength = sideLength +
-                layout.VisibleColumns.Sum(index => layout.Widths[index] + 2);
-            rows += (table.Rows.Count + 1) *
-                PresentationRowsForLength(rowLength, consoleWidth);
-        }
-
-        if (!string.IsNullOrWhiteSpace(block.Summary))
-        {
-            rows += PresentationRowsForLength(sideLength + block.Summary.Length, consoleWidth);
-        }
-        if (_theme.InfoBottom.Length > 0)
-        {
-            rows += PresentationRowsForLength(prefix.Length + _theme.InfoBottom.Length, consoleWidth);
-        }
-        return rows;
+        var writer = new PresentationRowWriter(null, consoleWidth, 0, int.MaxValue);
+        LayoutPresentation(block, EventPrefix(sessionEvent, bufferName), consoleWidth, writer);
+        return writer.RowCount;
     }
-
-    private static int PresentationRowsForLength(int length, int width) =>
-        length <= 0 ? 1 : (length - 1) / Math.Max(1, width - 1) + 1;
 
     private static int RowsForLength(int length, int width) => Math.Max(1, length / Math.Max(2, width) + 1);
 
     private static int EffectiveWidth(int? width) => width ?? (HasInteractiveConsole ? Math.Max(2, Console.BufferWidth) : 120);
 
+    private static int PresentationColumns(string text) =>
+        TerminalText.MeasureColumns(text) + text.AsSpan().Count('\t');
+
+    private static int PresentationGraphemeColumns(ReadOnlySpan<char> grapheme) =>
+        grapheme[0] == '\t' ? 1 : TerminalText.MeasureGrapheme(grapheme);
+
     private static int PresentationFieldLabelWidth(PresentationBlock block) =>
         block.FieldLabelWidth ?? (block.Fields ?? [])
             .Where(field => !field.IsSectionHeading)
-            .Select(field => field.Label.Length)
+            .Select(field => PresentationColumns(field.Label))
             .DefaultIfEmpty(0)
             .Max();
 
@@ -1141,7 +923,7 @@ internal sealed class ConsolePresenter
         availableWidth = Math.Max(0, availableWidth);
         var labelWidth = Math.Max(
             block.FieldLabelWidth ?? 0,
-            fields.Max(field => field.Label.Length));
+            fields.Max(field => PresentationColumns(field.Label)));
         var minimumColumnWidth = labelWidth + 2 + minimumValueWidth;
         var columnCount = Math.Min(
             fields.Count,
@@ -1168,17 +950,14 @@ internal sealed class ConsolePresenter
             {
                 var field = fields[index];
 
-                // The wrapper reserves its final column; give this cell its full width.
-                var wrapped = TerminalWordWrapper.Wrap(
-                    leading, leading, field.Value, columnWidth + 1);
-                var offset = 0;
+                // The wrapper reserves its final column so give this cell its full width.
+                var value = field.FormattedValue?.PlainText ?? field.Value;
+                var wrapped = TerminalWordWrapper.Wrap(leading, leading, value, columnWidth + 1);
 
                 for (var line = 0; line < wrapped.Count; line++)
                 {
-                    var text = wrapped[line].Text;
-                    offset = FindWrappedTextOffset(field.Value, text, offset);
-                    lines.Add(new FieldLine(field, text, offset, line == 0));
-                    offset += text.Length;
+                    var row = wrapped[line];
+                    lines.Add(new FieldLine(field, row.Text, row.TextOffset, line == 0));
                 }
             }
 
@@ -1203,15 +982,13 @@ internal sealed class ConsolePresenter
         IReadOnlyList<IReadOnlyList<FieldLine>> Columns,
         int RowCount);
 
-    private (int ColumnWidth, int Columns) CalculateGridLayout(
+    private static (int ColumnWidth, int Columns) CalculateGridLayout(
         IReadOnlyList<string> grid,
-        int prefixLength,
-        int consoleWidth,
-        bool bracketCells)
+        int availableWidth,
+        int bracketWidth)
     {
-        var available = Math.Max(8, consoleWidth - prefixLength - _theme.InfoSide.Length - 1);
-        var bracketWidth = bracketCells ? _theme.GridOpen.Length + _theme.GridClose.Length : 0;
-        var longest = Math.Min(Math.Max(1, available - bracketWidth), grid.Max(item => item.Length));
+        var available = Math.Max(8, availableWidth);
+        var longest = Math.Min(Math.Max(1, available - bracketWidth), grid.Max(PresentationColumns));
         var columnWidth = Math.Min(available, longest + bracketWidth + 2);
         var columns = Math.Max(1, available / Math.Max(1, columnWidth));
         columnWidth = Math.Max(1, available / columns);
@@ -1222,9 +999,12 @@ internal sealed class ConsolePresenter
     {
         var preserved = table.PreserveColumns ?? new HashSet<int>();
         var visible = Enumerable.Range(0, table.Columns.Count).ToList();
+        var headerWidths = table.Columns.Select(PresentationColumns).ToArray();
         var widths = Enumerable.Range(0, table.Columns.Count)
-            .Select(index => Math.Max(table.Columns[index].Length,
-                table.Rows.Count == 0 ? 0 : table.Rows.Max(row => index < row.Count ? row[index].Length : 0)))
+            .Select(index => Math.Max(headerWidths[index],
+                table.Rows.Count == 0
+                    ? 0
+                    : table.Rows.Max(row => index < row.Count ? PresentationColumns(row[index]) : 0)))
             .Select((width, index) =>
             {
                 var maximum = table.MaximumWidths is not null && index < table.MaximumWidths.Count
@@ -1254,10 +1034,10 @@ internal sealed class ConsolePresenter
             visible.Remove(removable);
         }
         while (visible.Sum(index => widths[index] + 2) > available &&
-               visible.Any(index => !preserved.Contains(index) && widths[index] > Math.Max(4, table.Columns[index].Length)))
+               visible.Any(index => !preserved.Contains(index) && widths[index] > Math.Max(4, headerWidths[index])))
         {
             var widest = visible
-                .Where(index => !preserved.Contains(index) && widths[index] > Math.Max(4, table.Columns[index].Length))
+                .Where(index => !preserved.Contains(index) && widths[index] > Math.Max(4, headerWidths[index]))
                 .OrderByDescending(index => widths[index])
                 .First();
             widths[widest]--;
@@ -1265,7 +1045,7 @@ internal sealed class ConsolePresenter
         foreach (var index in visible.Where(preserved.Contains))
         {
             var room = available - visible.Where(other => other != index).Sum(other => widths[other] + 2) - 2;
-            widths[index] = Math.Max(table.Columns[index].Length, Math.Min(widths[index], Math.Max(4, room)));
+            widths[index] = Math.Max(headerWidths[index], Math.Min(widths[index], Math.Max(4, room)));
         }
         return new TableLayout(visible, widths, preserved);
     }
@@ -1299,13 +1079,6 @@ internal sealed class ConsolePresenter
                     : $"{_theme.PartMarker} {partedNick}{identity} left {semantics.Channel}{reason}";
         }
 
-        if (sessionEvent.Kind == SessionEventKind.Message &&
-            semantics.Nick is { } messageNick && semantics.Message is { } messageText)
-        {
-            var nickPrefix = _theme.ShowNickPrefix ? semantics.NickPrefix : null;
-            return $"<{nickPrefix}{messageNick}> {messageText}";
-        }
-
         return sessionEvent.Text;
     }
 
@@ -1323,351 +1096,405 @@ internal sealed class ConsolePresenter
         string bufferName,
         PresentationBlock block,
         int skipRows = 0,
-        int takeRows = int.MaxValue)
+        int takeRows = int.MaxValue,
+        int? width = null)
     {
         if (takeRows <= 0) return;
 
         lock (_consoleLock)
         {
-            BeginOutputUnsafe();
-            var consoleWidth = EffectiveWidth(null);
+            var consoleWidth = EffectiveWidth(width);
             var writer = new PresentationRowWriter(this, consoleWidth, skipRows, takeRows);
-            var prefix = EventPrefix(sessionEvent, bufferName);
-
-            writer.Write(prefix, _theme.Dim);
-            writer.Write(_theme.InfoTop, _theme.Label);
-            if (TitleContainsHighlight(block))
+            try
             {
-                var highlightStart = block.Title.IndexOf(block.TitleHighlight!, StringComparison.Ordinal);
-                writer.Write(block.Title[..highlightStart], _theme.Accent);
-                writer.Write(block.TitleHighlight!, ConsoleColor.White);
-                writer.Write(block.Title[(highlightStart + block.TitleHighlight!.Length)..], _theme.Accent);
+                LayoutPresentation(block, EventPrefix(sessionEvent, bufferName), consoleWidth, writer);
             }
-            else
+            finally
             {
-                writer.Write(block.Title, _theme.Accent);
-                if (!string.IsNullOrWhiteSpace(block.TitleHighlight))
-                {
-                    writer.Write(" ", _theme.Normal);
-                    writer.Write(block.TitleHighlight, ConsoleColor.White);
-                }
+                if (writer.WroteRows) EndOutputUnsafe();
             }
-            writer.EndLine();
+        }
+    }
 
-            var fieldLayout = CalculateFieldLayout(
-                block, consoleWidth - prefix.Length - _theme.InfoSide.Length - 1);
-            if (fieldLayout is not null)
+    private void LayoutPresentation(
+        PresentationBlock block,
+        string prefix,
+        int consoleWidth,
+        PresentationRowWriter writer)
+    {
+        var sideColumns = PresentationColumns(prefix) + PresentationColumns(_theme.InfoSide);
+        var available = consoleWidth - sideColumns - 1;
+
+        writer.Write(prefix, _theme.Dim);
+        writer.Write(_theme.InfoTop, _theme.Label);
+        if (TitleContainsHighlight(block))
+        {
+            var highlightStart = block.Title.IndexOf(block.TitleHighlight!, StringComparison.Ordinal);
+            writer.Write(block.Title[..highlightStart], _theme.Accent);
+            writer.Write(block.TitleHighlight!, ConsoleColor.White);
+            writer.Write(block.Title[(highlightStart + block.TitleHighlight!.Length)..], _theme.Accent);
+        }
+        else
+        {
+            writer.Write(block.Title, _theme.Accent);
+            if (!string.IsNullOrWhiteSpace(block.TitleHighlight))
             {
-                var rowLength = prefix.Length + _theme.InfoSide.Length +
-                    fieldLayout.Columns.Count * fieldLayout.ColumnWidth +
-                    (fieldLayout.Columns.Count - 1) * fieldLayout.Gap;
-
-                for (var row = 0; row < fieldLayout.RowCount; row++)
-                {
-                    if (writer.TrySkipLine(rowLength)) continue;
-
-                    writer.Write(prefix, _theme.Dim);
-                    writer.Write(_theme.InfoSide, _theme.Label);
-                    for (var column = 0; column < fieldLayout.Columns.Count; column++)
-                    {
-                        var lines = fieldLayout.Columns[column];
-                        var usedWidth = 0;
-                        if (row < lines.Count)
-                        {
-                            var line = lines[row];
-                            var label = line.ShowLabel ? line.Field.Label : string.Empty;
-                            writer.Write(label.PadRight(fieldLayout.LabelWidth), _theme.Label);
-                            writer.Write("  ", _theme.Normal);
-                            if (line.Field.FormattedValue is { } formattedValue)
-                            {
-                                writer.WriteFormatted(
-                                    formattedValue,
-                                    line.TextOffset,
-                                    line.Text.Length,
-                                    _theme.Normal);
-                            }
-                            else
-                            {
-                                writer.Write(line.Text, _theme.Normal);
-                            }
-                            usedWidth = fieldLayout.LabelWidth + 2 + line.Text.Length;
-                        }
-
-                        if (column < fieldLayout.Columns.Count - 1)
-                        {
-                            writer.Write(
-                                new string(' ', fieldLayout.ColumnWidth - usedWidth + fieldLayout.Gap),
-                                _theme.Normal);
-                        }
-                    }
-                    writer.EndLine();
-                }
+                writer.Write(" ", _theme.Normal);
+                writer.Write(block.TitleHighlight, ConsoleColor.White);
             }
-            else if (block.Fields is { Count: > 0 })
-            {
-                var labelWidth = PresentationFieldLabelWidth(block);
-                foreach (var field in block.Fields)
-                {
-                    if (field.BlankLineBefore)
-                    {
-                        writer.Write(prefix, _theme.Dim);
-                        writer.Write(_theme.InfoSide, _theme.Label);
-                        writer.EndLine();
-                    }
+        }
+        writer.EndLine();
+        if (writer.IsComplete) return;
 
-                    if (field.IsSectionHeading)
+        var fieldLayout = CalculateFieldLayout(block, available);
+        if (fieldLayout is not null)
+        {
+            var rowColumns = sideColumns + fieldLayout.Columns.Count * fieldLayout.ColumnWidth +
+                (fieldLayout.Columns.Count - 1) * fieldLayout.Gap;
+
+            for (var row = 0; row < fieldLayout.RowCount && !writer.IsComplete; row++)
+            {
+                if (writer.TrySkipSingleRow(rowColumns)) continue;
+
+                WriteSide();
+                for (var column = 0; column < fieldLayout.Columns.Count; column++)
+                {
+                    var lines = fieldLayout.Columns[column];
+                    var usedColumns = 0;
+                    if (row < lines.Count)
                     {
-                        var headingLeading = new string(
-                            ' ', prefix.Length + _theme.InfoSide.Length + 1);
-                        foreach (var line in TerminalWordWrapper.Wrap(
-                            headingLeading, headingLeading, field.Label, consoleWidth))
-                        {
-                            writer.Write(prefix, _theme.Dim);
-                            writer.Write(_theme.InfoSide, _theme.Label);
-                            writer.Write(" ", _theme.Label);
-                            writer.Write(line.Text, _theme.Accent);
-                            writer.EndLine();
-                        }
-                        continue;
-                    }
-                    var leading = new string(' ', prefix.Length + _theme.InfoSide.Length + labelWidth + 2);
-                    var lines = TerminalWordWrapper.Wrap(leading, leading, field.Value, consoleWidth);
-                    var formattedOffset = 0;
-                    for (var index = 0; index < lines.Count; index++)
-                    {
-                        writer.Write(prefix, _theme.Dim);
-                        writer.Write(_theme.InfoSide, _theme.Label);
-                        writer.Write(
-                            index == 0 ? field.Label.PadRight(labelWidth) : new string(' ', labelWidth),
-                            _theme.Label);
+                        var line = lines[row];
+                        var label = line.ShowLabel ? line.Field.Label : string.Empty;
+                        writer.WritePadded(label, fieldLayout.LabelWidth, _theme.Label);
                         writer.Write("  ", _theme.Normal);
-                        if (field.FormattedValue is { } formattedValue)
-                        {
-                            formattedOffset = FindWrappedTextOffset(
-                                formattedValue.PlainText,
-                                lines[index].Text,
-                                formattedOffset);
-                            writer.WriteFormatted(
-                                formattedValue,
-                                formattedOffset,
-                                lines[index].Text.Length,
-                                _theme.Normal);
-                            formattedOffset += lines[index].Text.Length;
-                        }
-                        else
-                        {
-                            writer.Write(lines[index].Text, _theme.Normal);
-                        }
-                        writer.EndLine();
+                        WriteFieldValue(line.Field, line.Text, line.TextOffset);
+                        usedColumns = fieldLayout.LabelWidth + 2 + PresentationColumns(line.Text);
+                    }
+
+                    if (column < fieldLayout.Columns.Count - 1)
+                    {
+                        writer.WriteSpaces(
+                            fieldLayout.ColumnWidth - usedColumns + fieldLayout.Gap, _theme.Normal);
                     }
                 }
+                writer.EndLine();
             }
-
-            if (block.Grid is { Count: > 0 } grid)
+        }
+        else if (block.Fields is { Count: > 0 } fields)
+        {
+            var labelWidth = PresentationFieldLabelWidth(block);
+            var continuationLeading = new string(' ', sideColumns + labelWidth + 2);
+            foreach (var field in fields)
             {
-                var bracketWidth = block.BracketGridCells ? _theme.GridOpen.Length + _theme.GridClose.Length : 0;
-                var calculated = CalculateGridLayout(
-                    grid, prefix.Length, consoleWidth, block.BracketGridCells);
-                var columnWidth = block.GridColumnWidth ?? calculated.ColumnWidth;
-                var columns = block.GridColumns ?? calculated.Columns;
-                for (var offset = 0; offset < grid.Count; offset += columns)
+                if (writer.IsComplete) return;
+                if (field.BlankLineBefore)
                 {
-                    var cells = Math.Min(columns, grid.Count - offset);
-                    var rowLength = prefix.Length + _theme.InfoSide.Length;
-                    if (block.BracketGridCells)
+                    WriteSide();
+                    writer.EndLine();
+                    if (writer.IsComplete) return;
+                }
+
+                if (field.IsSectionHeading)
+                {
+                    var headingLeading = new string(' ', sideColumns + 1);
+                    foreach (var line in TerminalWordWrapper.Wrap(
+                        headingLeading, headingLeading, field.Label, consoleWidth))
                     {
-                        rowLength += cells *
-                            (Math.Max(1, columnWidth - bracketWidth) + bracketWidth);
+                        if (writer.IsComplete) return;
+                        WriteSide();
+                        writer.Write(" ", _theme.Label);
+                        writer.Write(line.Text, _theme.Accent);
+                        writer.EndLine();
+                    }
+                    continue;
+                }
+
+                var firstLabelWidth = Math.Max(labelWidth, PresentationColumns(field.Label));
+                var firstLeading = firstLabelWidth == labelWidth
+                    ? continuationLeading
+                    : new string(' ', sideColumns + firstLabelWidth + 2);
+                var value = field.FormattedValue?.PlainText ?? field.Value;
+                var lines = TerminalWordWrapper.Wrap(firstLeading, continuationLeading, value, consoleWidth);
+                for (var index = 0; index < lines.Count && !writer.IsComplete; index++)
+                {
+                    WriteSide();
+                    if (index == 0)
+                    {
+                        writer.WritePadded(field.Label, labelWidth, _theme.Label);
                     }
                     else
                     {
-                        rowLength += (cells - 1) * columnWidth +
-                            Math.Min(columnWidth, grid[offset + cells - 1].Length);
+                        writer.WriteSpaces(labelWidth, _theme.Label);
                     }
-                    if (writer.TrySkipLine(rowLength)) continue;
 
-                    writer.Write(prefix, _theme.Dim);
-                    writer.Write(_theme.InfoSide, _theme.Label);
-                    for (var column = 0; column < columns && offset + column < grid.Count; column++)
-                    {
-                        var value = grid[offset + column];
-                        if (value.Length > columnWidth)
-                        {
-                            value = columnWidth > 1 ? value[..(columnWidth - 1)] + "…" : value[..1];
-                        }
-                        var isLast = column == columns - 1 || offset + column == grid.Count - 1;
-                        if (block.BracketGridCells)
-                        {
-                            var innerWidth = Math.Max(1, columnWidth - bracketWidth);
-                            if (value.Length > innerWidth)
-                            {
-                                value = innerWidth > 1 ? value[..(innerWidth - 1)] + "…" : value[..1];
-                            }
-                            writer.Write(_theme.GridOpen, _theme.Label);
-                            writer.Write(value.PadRight(innerWidth), _theme.Normal);
-                            writer.Write(_theme.GridClose, _theme.Label);
-                        }
-                        else
-                        {
-                            writer.Write(isLast ? value : value.PadRight(columnWidth), _theme.Normal);
-                        }
-                    }
+                    writer.Write("  ", _theme.Normal);
+                    var line = lines[index];
+                    WriteFieldValue(field, line.Text, line.TextOffset);
                     writer.EndLine();
                 }
             }
+        }
+        if (writer.IsComplete) return;
 
-            if (block.Table is { } table)
+        if (block.Grid is { Count: > 0 } grid)
+        {
+            var bracketWidth = block.BracketGridCells
+                ? PresentationColumns(_theme.GridOpen) + PresentationColumns(_theme.GridClose)
+                : 0;
+            var calculated = CalculateGridLayout(grid, available, bracketWidth);
+            var columnWidth = Math.Max(1, block.GridColumnWidth ?? calculated.ColumnWidth);
+            var columns = Math.Max(1, block.GridColumns ?? calculated.Columns);
+            var cellWidth = Math.Max(1, columnWidth - bracketWidth);
+            for (var offset = 0; offset < grid.Count && !writer.IsComplete; offset += columns)
             {
-                var available = Math.Max(
-                    20,
-                    consoleWidth - prefix.Length - _theme.InfoSide.Length - 1);
-                var layout = CalculateTableLayout(table, available);
-                var rowLength = prefix.Length + _theme.InfoSide.Length +
-                    layout.VisibleColumns.Sum(index => layout.Widths[index] + 2);
-                writer.Write(prefix, _theme.Dim);
-                writer.Write(_theme.InfoSide, _theme.Label);
+                var cells = Math.Min(columns, grid.Count - offset);
+                var rowColumns = sideColumns + cells * (cellWidth + bracketWidth);
+                if (writer.TrySkipSingleRow(rowColumns)) continue;
+
+                WriteSide();
+                for (var column = 0; column < cells; column++)
+                {
+                    var value = grid[offset + column];
+                    if (block.BracketGridCells)
+                    {
+                        writer.Write(_theme.GridOpen, _theme.Label);
+                        writer.WriteCell(value, cellWidth, _theme.Normal);
+                        writer.Write(_theme.GridClose, _theme.Label);
+                    }
+                    else
+                    {
+                        writer.WriteCell(value, cellWidth, _theme.Normal, pad: column < cells - 1);
+                    }
+                }
+                writer.EndLine();
+            }
+        }
+        if (writer.IsComplete) return;
+
+        if (block.Table is { } table)
+        {
+            var layout = CalculateTableLayout(table, Math.Max(20, available));
+            var rowColumns = sideColumns + layout.VisibleColumns.Sum(index => layout.Widths[index] + 2);
+
+            if (!writer.TrySkipSingleRow(rowColumns))
+            {
+                WriteSide();
                 foreach (var index in layout.VisibleColumns)
                 {
-                    var heading = TruncateCell(table.Columns[index], layout.Widths[index]);
-                    writer.Write(heading.PadRight(layout.Widths[index] + 2), _theme.Label);
+                    writer.WriteCell(table.Columns[index], layout.Widths[index], _theme.Label);
+                    writer.Write("  ", _theme.Label);
                 }
                 writer.EndLine();
+            }
 
-                for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+            for (var rowIndex = 0; rowIndex < table.Rows.Count && !writer.IsComplete; rowIndex++)
+            {
+                if (writer.TrySkipSingleRow(rowColumns)) continue;
+
+                var row = table.Rows[rowIndex];
+                WriteSide();
+                foreach (var index in layout.VisibleColumns)
                 {
-                    if (writer.TrySkipLine(rowLength)) continue;
-
-                    var row = table.Rows[rowIndex];
-                    writer.Write(prefix, _theme.Dim);
-                    writer.Write(_theme.InfoSide, _theme.Label);
-                    foreach (var index in layout.VisibleColumns)
-                    {
-                        var value = index < row.Count ? row[index] : string.Empty;
-                        value = TruncateCell(value, layout.Widths[index]);
-                        var formatted = table.FormattedRows is not null &&
-                            rowIndex < table.FormattedRows.Count &&
-                            index < table.FormattedRows[rowIndex].Count
-                                ? table.FormattedRows[rowIndex][index]
-                                : null;
-                        if (formatted is not null)
-                        {
-                            var sourceLength = Math.Min(formatted.PlainText.Length, value.Length);
-                            if (formatted.PlainText.Length > layout.Widths[index] && sourceLength > 0) sourceLength--;
-                            writer.WriteFormatted(formatted, 0, sourceLength, _theme.Normal);
-                            if (sourceLength < value.Length)
-                            {
-                                writer.Write(value[sourceLength..], _theme.Normal);
-                            }
-                            writer.Write(
-                                new string(' ', layout.Widths[index] + 2 - value.Length),
-                                _theme.Normal);
-                        }
-                        else
-                        {
-                            writer.Write(value.PadRight(layout.Widths[index] + 2), _theme.Normal);
-                        }
-                    }
-                    writer.EndLine();
+                    var formatted = table.FormattedRows is { } formattedRows &&
+                        rowIndex < formattedRows.Count && index < formattedRows[rowIndex].Count
+                            ? formattedRows[rowIndex][index]
+                            : null;
+                    var value = formatted?.PlainText ?? (index < row.Count ? row[index] : string.Empty);
+                    writer.WriteCell(value, layout.Widths[index], _theme.Normal, formatted);
+                    writer.Write("  ", _theme.Normal);
                 }
+                writer.EndLine();
             }
+        }
+        if (writer.IsComplete) return;
 
-            if (!string.IsNullOrWhiteSpace(block.Summary))
+        if (!string.IsNullOrWhiteSpace(block.Summary))
+        {
+            WriteSide();
+            writer.Write(block.Summary, _theme.Dim);
+            writer.EndLine();
+        }
+        if (!writer.IsComplete && _theme.InfoBottom.Length > 0)
+        {
+            writer.Write(prefix, _theme.Dim);
+            writer.Write(_theme.InfoBottom, _theme.Label);
+            writer.EndLine();
+        }
+
+        void WriteSide()
+        {
+            writer.Write(prefix, _theme.Dim);
+            writer.Write(_theme.InfoSide, _theme.Label);
+        }
+
+        void WriteFieldValue(PresentationField field, string text, int offset)
+        {
+            if (field.FormattedValue is { } formatted)
             {
-                writer.Write(prefix, _theme.Dim);
-                writer.Write(_theme.InfoSide, _theme.Label);
-                writer.Write(block.Summary, _theme.Dim);
-                writer.EndLine();
+                writer.WriteFormatted(formatted, offset, text.Length, _theme.Normal);
             }
-            if (_theme.InfoBottom.Length > 0)
+            else
             {
-                writer.Write(prefix, _theme.Dim);
-                writer.Write(_theme.InfoBottom, _theme.Label);
-                writer.EndLine();
+                writer.Write(text, _theme.Normal);
             }
-            EndOutputUnsafe();
         }
     }
 
     private sealed class PresentationRowWriter(
-        ConsolePresenter presenter,
+        ConsolePresenter? presenter,
         int width,
         int skipRows,
         int takeRows)
     {
-        private readonly int _lineWidth = Math.Max(1, width - 1);
+        private readonly int _lineWidth = Math.Max(2, width - 1);
         private readonly int _skipRows = Math.Max(0, skipRows);
         private readonly long _endRow = (long)Math.Max(0, skipRows) + Math.Max(0, takeRows);
-        private int _row;
-        private int _column;
+        private readonly StringBuilder _line = new();
+        private readonly List<PresentationRange> _ranges = [];
 
-        private bool IncludeRow => _row >= _skipRows && _row < _endRow;
+        public int RowCount { get; private set; }
+        public bool WroteRows { get; private set; }
+        public bool IsComplete => RowCount >= _endRow;
 
         public void Write(string text, ConsoleColor color) =>
-            WriteRange(text, 0, text.Length, color, formatted: null);
+            AddRange(text, 0, text.Length, color, null);
 
-        public void WriteFormatted(
-            IrcFormattedText formatted,
-            int start,
-            int length,
-            ConsoleColor color) =>
-            WriteRange(formatted.PlainText, start, length, color, formatted);
+        public void WriteFormatted(IrcFormattedText formatted, int start, int length, ConsoleColor color) =>
+            AddRange(formatted.PlainText, start, length, color, formatted);
 
-        public bool TrySkipLine(int length)
+        public void WriteSpaces(int columns, ConsoleColor color)
         {
-            var rows = length <= 0 ? 1 : (length - 1) / _lineWidth + 1;
-            if (_row >= _endRow || (long)_row + rows <= _skipRows)
+            if (columns > 0) Write(new string(' ', columns), color);
+        }
+
+        public void WritePadded(string text, int columns, ConsoleColor color)
+        {
+            Write(text, color);
+            WriteSpaces(columns - PresentationColumns(text), color);
+        }
+
+        public void WriteCell(
+            string text,
+            int width,
+            ConsoleColor color,
+            IrcFormattedText? formatted = null,
+            bool pad = true)
+        {
+            var (length, columns, ellipsis) = FitCell(text, width);
+            AddRange(text, 0, length, color, formatted);
+            if (ellipsis) Write("…", color);
+            if (pad) WriteSpaces(width - columns, color);
+        }
+
+        public bool TrySkipSingleRow(int maximumColumns)
+        {
+            if (IsComplete) return true;
+            if (maximumColumns > _lineWidth || (presenter is not null && RowCount >= _skipRows))
             {
-                _row += rows;
-                return true;
+                return false;
             }
-            return false;
+
+            RowCount++;
+            return true;
         }
 
         public void EndLine()
         {
-            if (IncludeRow) Console.WriteLine();
-            _row++;
-            _column = 0;
+            var text = _line.ToString();
+            var rowStart = 0;
+            var columns = 0;
+            for (var offset = 0; offset < text.Length && !IsComplete;)
+            {
+                var length = StringInfo.GetNextTextElementLength(text.AsSpan(offset));
+                var glyphColumns = PresentationGraphemeColumns(text.AsSpan(offset, length));
+                if (columns + glyphColumns > _lineWidth)
+                {
+                    EmitRow(text, rowStart, offset);
+                    rowStart = offset;
+                    columns = 0;
+                }
+
+                columns += glyphColumns;
+                offset += length;
+            }
+
+            if (!IsComplete) EmitRow(text, rowStart, text.Length);
+            _line.Clear();
+            _ranges.Clear();
         }
 
-        private void WriteRange(
-            string text,
-            int start,
-            int length,
-            ConsoleColor color,
-            IrcFormattedText? formatted)
+        private void AddRange(
+            string text, int start, int length, ConsoleColor color, IrcFormattedText? formatted)
         {
-            while (length > 0)
+            if (length <= 0 || IsComplete) return;
+            _ranges.Add(new PresentationRange(_line.Length, length, start, color, formatted));
+            _line.Append(text, start, length);
+        }
+
+        private void EmitRow(string text, int start, int end)
+        {
+            if (presenter is { } target && RowCount >= _skipRows)
             {
-                if (_column == _lineWidth) EndLine();
-                var count = Math.Min(_lineWidth - _column, length);
-                if (IncludeRow)
+                if (!WroteRows)
                 {
-                    if (formatted is null)
+                    target.BeginOutputUnsafe();
+                    WroteRows = true;
+                }
+
+                foreach (var range in _ranges)
+                {
+                    if (range.Start >= end) break;
+                    var from = Math.Max(start, range.Start);
+                    var to = Math.Min(end, range.Start + range.Length);
+                    if (from >= to) continue;
+
+                    if (range.Formatted is { } formatted)
                     {
-                        WriteColoredUnsafe(text.Substring(start, count), color);
+                        target.WriteIrcFormattedRangeUnsafe(
+                            formatted, range.SourceStart + from - range.Start, to - from, range.Color);
                     }
                     else
                     {
-                        presenter.WriteIrcFormattedRangeUnsafe(formatted, start, count, color);
+                        WriteColoredUnsafe(text[from..to], range.Color);
                     }
                 }
-                _column += count;
-                start += count;
-                length -= count;
+
+                Console.WriteLine();
             }
+
+            RowCount++;
         }
+
+        private static (int Length, int Columns, bool Ellipsis) FitCell(string text, int width)
+        {
+            if (width <= 0) return (0, 0, false);
+
+            var fullWidth = PresentationColumns(text);
+            if (fullWidth <= width) return (text.Length, fullWidth, false);
+
+            var limit = Math.Max(1, width - 1);
+            var length = 0;
+            var columns = 0;
+            while (length < text.Length)
+            {
+                var graphemeLength = StringInfo.GetNextTextElementLength(text.AsSpan(length));
+                var graphemeColumns = PresentationGraphemeColumns(text.AsSpan(length, graphemeLength));
+                if (columns + graphemeColumns > limit) break;
+                length += graphemeLength;
+                columns += graphemeColumns;
+            }
+
+            var ellipsis = width > 1 || columns == 0;
+            return (length, columns + (ellipsis ? 1 : 0), ellipsis);
+        }
+
+        private readonly record struct PresentationRange(
+            int Start, int Length, int SourceStart, ConsoleColor Color, IrcFormattedText? Formatted);
     }
 
     private static bool TitleContainsHighlight(PresentationBlock block) =>
         !string.IsNullOrWhiteSpace(block.TitleHighlight) &&
         block.Title.Contains(block.TitleHighlight, StringComparison.Ordinal);
-
-    private static string TruncateCell(string value, int width)
-    {
-        if (value.Length <= width) return value;
-        return width > 1 ? value[..(width - 1)] + "…" : value[..1];
-    }
 
     private static IrcFormattedText SliceFormattedText(IrcFormattedText formatted, int start, int length)
     {
@@ -2343,99 +2170,142 @@ internal sealed class ConsolePresenter
         }
     }
 
-    private void WriteHighlightEvent(
-        SessionEvent sessionEvent,
-        string bufferName,
-        string nick,
-        string message,
-        IrcFormattedText formatted)
+    private WrappedEvent WrapEvent(SessionEvent sessionEvent, string bufferName, int width)
     {
         var semantics = SessionEventPresentation.From(sessionEvent);
+        var prefix = EventPrefix(sessionEvent, bufferName);
+        var defaultColor = _theme.EventColor(sessionEvent);
+
+        if (sessionEvent.Kind is SessionEventKind.Message or SessionEventKind.Action &&
+            semantics.Nick is { } nick && semantics.Message is { } message)
+        {
+            var formatted = sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(message);
+            var isAction = sessionEvent.Kind == SessionEventKind.Action;
+            var displayNick = !isAction && _theme.ShowNickPrefix ? $"{semantics.NickPrefix}{nick}" : nick;
+            var opening = isAction ? "* " : "<";
+            var closing = isAction ? " " : "> ";
+
+            if (sessionEvent.IsHighlighted)
+            {
+                var bodyColor = isAction ? _theme.Action : _theme.Normal;
+                var timestampColor = semantics.IsHighlightEcho
+                    ? _theme.Dim
+                    : isAction ? _theme.Action : _theme.Message;
+                var sourceText = semantics.IsHighlightEcho && semantics.Source is { } source
+                    ? $"[{source}] "
+                    : string.Empty;
+
+                return WrapFormatted(
+                    prefix + sourceText + opening + displayNick + closing,
+                    formatted,
+                    bodyColor,
+                    [
+                        (prefix, timestampColor),
+                        (sourceText, _theme.Accent),
+                        (opening, bodyColor),
+                        (displayNick, _theme.Highlight),
+                        (closing, bodyColor)
+                    ]);
+            }
+
+            return WrapFormatted(prefix + opening + displayNick + closing, formatted, defaultColor);
+        }
+
+        if (sessionEvent.Kind == SessionEventKind.Notice &&
+            semantics.Subtype != SessionEventSubtype.Ctcp &&
+            semantics.Nick is { } noticeNick && semantics.Message is { } noticeMessage)
+        {
+            return WrapFormatted(
+                $"{prefix}-{noticeNick}- ",
+                sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(noticeMessage),
+                defaultColor);
+        }
+
+        if (sessionEvent.Fields?.GetValueOrDefault("event") == "script.output")
+        {
+            return WrapFormatted(
+                prefix,
+                sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(sessionEvent.Text),
+                defaultColor);
+        }
+
+        var text = FormatSemanticEvent(sessionEvent);
+        if (sessionEvent.FormattedContent is { } formattedContent &&
+            text.EndsWith(formattedContent.PlainText, StringComparison.Ordinal))
+        {
+            var leadingText = text[..(text.Length - formattedContent.PlainText.Length)];
+            return WrapFormatted(prefix + leadingText, formattedContent, defaultColor);
+        }
+
+        return new WrappedEvent(TerminalWordWrapper.Wrap(prefix, text, width), text, null, defaultColor);
+
+        WrappedEvent WrapFormatted(
+            string leading,
+            IrcFormattedText formatted,
+            ConsoleColor color,
+            (string Text, ConsoleColor Color)[]? highlightLeading = null) =>
+            new(
+                TerminalWordWrapper.Wrap(leading, formatted.PlainText, width),
+                formatted.PlainText,
+                formatted,
+                color,
+                highlightLeading);
+    }
+
+    private void WriteWrappedEventRows(
+        SessionEvent sessionEvent,
+        string bufferName,
+        int skipRows,
+        int takeRows,
+        int width)
+    {
         lock (_consoleLock)
         {
+            var wrapped = WrapEvent(sessionEvent, bufferName, width);
+            var end = (int)Math.Min(wrapped.Lines.Count, (long)skipRows + takeRows);
+            if (skipRows >= end) return;
+
             BeginOutputUnsafe();
-            var isAction = sessionEvent.Kind == SessionEventKind.Action;
-            var textColor = isAction ? _theme.Action : _theme.Normal;
-            var prefix = EventPrefix(sessionEvent, bufferName);
-            var sourceText = string.Empty;
-            if (semantics.IsHighlightEcho && semantics.Source is { } source)
+            for (var index = skipRows; index < end; index++)
             {
-                sourceText = $"[{source}] ";
-            }
-            var nickPrefix = !isAction && _theme.ShowNickPrefix ? semantics.NickPrefix : null;
-            var lead = isAction
-                ? $"{prefix}{sourceText}* {nick} "
-                : $"{prefix}{sourceText}<{nickPrefix}{nick}> ";
-            var lines = TerminalWordWrapper.Wrap(lead, message, EffectiveWidth(null));
-            var plainOffset = 0;
-            for (var index = 0; index < lines.Count; index++)
-            {
-                if (index == 0)
+                var line = wrapped.Lines[index];
+                if (index == 0 && wrapped.HighlightLeading is { } highlightLeading)
                 {
-                    var timestampColor = semantics.IsHighlightEcho
-                        ? _theme.Dim
-                        : isAction ? _theme.Action : _theme.Message;
-                    WriteColoredUnsafe(prefix, timestampColor);
-                    if (sourceText.Length > 0) WriteColoredUnsafe(sourceText, _theme.Accent);
-                    WriteColoredUnsafe(isAction ? "* " : "<", textColor);
-                    WriteColoredUnsafe($"{nickPrefix}{nick}", _theme.Highlight);
-                    WriteColoredUnsafe(isAction ? " " : "> ", textColor);
+                    foreach (var (text, color) in highlightLeading)
+                    {
+                        if (text.Length > 0) WriteColoredUnsafe(text, color);
+                    }
                 }
                 else
                 {
-                    WriteColoredUnsafe(lines[index].Leading, textColor);
+                    WriteColoredUnsafe(line.Leading, wrapped.Color);
                 }
-                plainOffset = FindWrappedTextOffset(formatted.PlainText, lines[index].Text, plainOffset);
-                WriteIrcFormattedRangeUnsafe(
-                    formatted, plainOffset, lines[index].Text.Length, textColor);
-                plainOffset += lines[index].Text.Length;
+
+                if (wrapped.Formatted is { } formatted)
+                {
+                    WriteIrcFormattedRangeUnsafe(
+                        formatted, line.TextOffset, line.Text.Length, wrapped.Color);
+                }
+                else
+                {
+                    if (HasInteractiveConsole) Console.ForegroundColor = wrapped.Color;
+                    WriteHyperlinkedRangeUnsafe(wrapped.Text, line.TextOffset, line.Text.Length);
+                    if (HasInteractiveConsole) Console.ResetColor();
+                }
+
                 Console.WriteLine();
             }
-            EndOutputUnsafe();
-        }
-    }
-
-    private void WriteWrappedFormattedEvent(
-        string leading,
-        IrcFormattedText formatted,
-        ConsoleColor defaultColor,
-        int skipRows = 0,
-        int takeRows = int.MaxValue,
-        int? width = null)
-    {
-        if (takeRows <= 0) return;
-        skipRows = Math.Max(0, skipRows);
-
-        lock (_consoleLock)
-        {
-            var lines = TerminalWordWrapper.Wrap(
-                leading, formatted.PlainText, EffectiveWidth(width));
-            if (skipRows >= lines.Count) return;
-
-            BeginOutputUnsafe();
-            var plainOffset = 0;
-            var end = (int)Math.Min(lines.Count, (long)skipRows + takeRows);
-
-            for (var index = 0; index < end; index++)
-            {
-                var line = lines[index];
-                plainOffset = FindWrappedTextOffset(
-                    formatted.PlainText, line.Text, plainOffset);
-
-                if (index >= skipRows)
-                {
-                    WriteColoredUnsafe(line.Leading, defaultColor);
-                    WriteIrcFormattedRangeUnsafe(
-                        formatted, plainOffset, line.Text.Length, defaultColor);
-                    Console.WriteLine();
-                }
-
-                plainOffset += line.Text.Length;
-            }
 
             EndOutputUnsafe();
         }
     }
+
+    private sealed record WrappedEvent(
+        IReadOnlyList<WrappedTerminalLine> Lines,
+        string Text,
+        IrcFormattedText? Formatted,
+        ConsoleColor Color,
+        (string Text, ConsoleColor Color)[]? HighlightLeading = null);
 
     private void WriteIrcFormattedRangeUnsafe(
         IrcFormattedText formatted,
@@ -2475,13 +2345,6 @@ internal sealed class ConsolePresenter
             if (runEnd >= end) break;
             runStart = runEnd;
         }
-    }
-
-    private static int FindWrappedTextOffset(string plainText, string lineText, int start)
-    {
-        if (lineText.Length == 0) return Math.Min(start, plainText.Length);
-        var found = plainText.IndexOf(lineText, Math.Min(start, plainText.Length), StringComparison.Ordinal);
-        return found >= 0 ? found : Math.Min(start, plainText.Length);
     }
 
     internal static ConsoleColor FormattedForeground(
@@ -2560,26 +2423,6 @@ internal sealed class ConsolePresenter
         ConsoleColor.Gray => ConsoleColor.White,
         _ => color
     };
-
-    private void WriteWrappedEvent(string leading, string text, ConsoleColor color)
-    {
-        lock (_consoleLock)
-        {
-            BeginOutputUnsafe();
-            var plainOffset = 0;
-            foreach (var line in TerminalWordWrapper.Wrap(leading, text, EffectiveWidth(null)))
-            {
-                WriteColoredUnsafe(line.Leading, color);
-                plainOffset = FindWrappedTextOffset(text, line.Text, plainOffset);
-                if (HasInteractiveConsole) Console.ForegroundColor = color;
-                WriteHyperlinkedRangeUnsafe(text, plainOffset, line.Text.Length);
-                if (HasInteractiveConsole) Console.ResetColor();
-                plainOffset += line.Text.Length;
-                Console.WriteLine();
-            }
-            EndOutputUnsafe();
-        }
-    }
 
     private void WriteHyperlinkedRangeUnsafe(string text, int start, int length)
     {
