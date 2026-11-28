@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Runtime.InteropServices;
 using Clircs.Identity;
@@ -579,8 +580,18 @@ internal sealed class ConsolePresenter
                             {
                                 UpdateInputRowUnsafe(() =>
                                 {
-                                    value.Length--;
-                                    _input.Length--;
+                                    Span<char> text = new char[value.Length];
+                                    try
+                                    {
+                                        value.CopyTo(0, text, text.Length);
+                                        value.Length = TerminalText.GraphemeAt(text, text.Length - 1).Start;
+                                    }
+                                    finally
+                                    {
+                                        text.Clear();
+                                    }
+
+                                    _input.Length = value.Length;
                                     _inputCursor = _input.Length;
                                 });
                             }
@@ -1687,7 +1698,11 @@ internal sealed class ConsolePresenter
         if (key.Key == ConsoleKey.Tab && _nicknameMatchProvider is not null)
         {
             var completedCursor = _nicknameCompletion.Complete(_input, _inputCursor, _nicknameMatchProvider);
-            if (completedCursor is not null) _inputCursor = completedCursor.Value;
+            if (completedCursor is { } offset)
+            {
+                SetInputCursorAtBoundaryUnsafe(offset);
+            }
+
             return;
         }
 
@@ -1698,15 +1713,18 @@ internal sealed class ConsolePresenter
             _inputCursor++;
             return;
         }
+
         if (key.Modifiers.HasFlag(ConsoleModifiers.Control))
         {
             switch (key.Key)
             {
                 case ConsoleKey.A: _inputCursor = 0; return;
                 case ConsoleKey.E: _inputCursor = _input.Length; return;
-                case ConsoleKey.W: DeletePreviousWordUnsafe(); return;
-                case ConsoleKey.LeftArrow: _inputCursor = FindPreviousWordStartUnsafe(); return;
-                case ConsoleKey.RightArrow: _inputCursor = FindNextWordStartUnsafe(); return;
+                case ConsoleKey.W:
+                case ConsoleKey.LeftArrow:
+                case ConsoleKey.RightArrow:
+                    ApplyEditingKeyUnsafe(key.Key, byWord: true);
+                    return;
             }
         }
 
@@ -1714,16 +1732,20 @@ internal sealed class ConsolePresenter
         {
             case ConsoleKey.UpArrow: ReplaceInputUnsafe(_activeInputHistory.Previous(_input.ToString())); return;
             case ConsoleKey.DownArrow: ReplaceInputUnsafe(_activeInputHistory.Next()); return;
-            case ConsoleKey.LeftArrow: _inputCursor = Math.Max(0, _inputCursor - 1); return;
-            case ConsoleKey.RightArrow: _inputCursor = Math.Min(_input.Length, _inputCursor + 1); return;
             case ConsoleKey.Home: _inputCursor = 0; return;
             case ConsoleKey.End: _inputCursor = _input.Length; return;
-            case ConsoleKey.Backspace when _inputCursor > 0: _input.Remove(_inputCursor - 1, 1); _inputCursor--; return;
-            case ConsoleKey.Delete when _inputCursor < _input.Length: _input.Remove(_inputCursor, 1); return;
             case ConsoleKey.Escape: _input.Clear(); _inputCursor = 0; return;
+            case ConsoleKey.LeftArrow:
+            case ConsoleKey.RightArrow:
+            case ConsoleKey.Backspace:
+            case ConsoleKey.Delete:
+                ApplyEditingKeyUnsafe(key.Key);
+                return;
         }
+
         if (!char.IsControl(key.KeyChar))
         {
+            // Keep consecutive typed or pasted code units together at the insertion point.
             _input.Insert(_inputCursor, key.KeyChar);
             _inputCursor++;
         }
@@ -1738,31 +1760,71 @@ internal sealed class ConsolePresenter
         _inputViewStart = 0;
     }
 
-    private void DeletePreviousWordUnsafe()
+    private void ApplyEditingKeyUnsafe(ConsoleKey key, bool byWord = false)
     {
-        var start = FindPreviousWordStartUnsafe();
-        _input.Remove(start, _inputCursor - start);
-        _inputCursor = start;
+        var text = GetInputDisplayTextUnsafe();
+        var cursor = TerminalText.GraphemeBoundaryAtOrAfter(text, _inputCursor);
+        var target = key switch
+        {
+            ConsoleKey.W or ConsoleKey.LeftArrow when byWord => FindPreviousWordStart(text, cursor),
+            ConsoleKey.RightArrow when byWord => FindNextWordStart(text, cursor),
+            ConsoleKey.LeftArrow or ConsoleKey.Backspace => TerminalText.GraphemeAt(text, cursor - 1).Start,
+            ConsoleKey.RightArrow or ConsoleKey.Delete => TerminalText.GraphemeAt(text, cursor).End,
+            _ => cursor
+        };
+
+        if (target != cursor && (key is ConsoleKey.Backspace or ConsoleKey.Delete or ConsoleKey.W))
+        {
+            var start = Math.Min(cursor, target);
+            _input.Remove(start, Math.Abs(cursor - target));
+            SetInputCursorAtBoundaryUnsafe(start);
+            return;
+        }
+
+        _inputCursor = target;
     }
 
-    private int FindPreviousWordStartUnsafe()
+    private void SetInputCursorAtBoundaryUnsafe(int offset)
     {
-        var cursor = _inputCursor;
-        while (cursor > 0 && char.IsWhiteSpace(_input[cursor - 1]))
-            cursor--;
-        while (cursor > 0 && !char.IsWhiteSpace(_input[cursor - 1]))
-            cursor--;
-
-        return cursor;
+        _inputCursor = offset == 0 || offset == _input.Length
+            ? offset
+            : TerminalText.GraphemeBoundaryAtOrAfter(GetInputDisplayTextUnsafe(), offset);
     }
 
-    private int FindNextWordStartUnsafe()
+    private string GetInputDisplayTextUnsafe() =>
+        InputFormattingControls.ToDisplayText(_input.ToString());
+
+    private static int FindPreviousWordStart(ReadOnlySpan<char> text, int cursor)
     {
-        var cursor = _inputCursor;
-        while (cursor < _input.Length && !char.IsWhiteSpace(_input[cursor]))
-            cursor++;
-        while (cursor < _input.Length && char.IsWhiteSpace(_input[cursor]))
-            cursor++;
+        var wordStart = 0;
+        var inWord = false;
+
+        for (var offset = 0; offset < cursor;)
+        {
+            var isWord = !char.IsWhiteSpace(text[offset]);
+            if (isWord && !inWord)
+            {
+                wordStart = offset;
+            }
+
+            inWord = isWord;
+            offset += StringInfo.GetNextTextElementLength(text[offset..]);
+        }
+
+        return wordStart;
+    }
+
+    private static int FindNextWordStart(ReadOnlySpan<char> text, int cursor)
+    {
+        while (cursor < text.Length && !char.IsWhiteSpace(text[cursor]))
+        {
+            cursor += StringInfo.GetNextTextElementLength(text[cursor..]);
+        }
+
+        while (cursor < text.Length && char.IsWhiteSpace(text[cursor]))
+        {
+            cursor += StringInfo.GetNextTextElementLength(text[cursor..]);
+        }
 
         return cursor;
     }
@@ -1826,13 +1888,14 @@ internal sealed class ConsolePresenter
         Console.SetCursorPosition(0, inputTop);
         var renderedInput = _maskInput
             ? new string('*', _input.Length)
-            : InputFormattingControls.ToDisplayText(_input.ToString());
+            : GetInputDisplayTextUnsafe();
         var layout = InputLineLayouter.Calculate(
             _prompt, renderedInput, _inputCursor, width, _inputViewStart);
         _inputViewStart = layout.ViewStart;
         WriteColoredUnsafe(layout.Prompt, _theme.Dim);
-        var remainingWidth = Math.Max(0, width - 1 - layout.Prompt.Length);
-        Console.Write(layout.Text.PadRight(remainingWidth));
+        Console.Write(_fullScreen
+            ? layout.Text + "\u001b[K"
+            : layout.Text.PadRight(layout.Text.Length + layout.PaddingColumns));
         Console.SetCursorPosition(layout.CursorColumn, inputTop);
     }
 

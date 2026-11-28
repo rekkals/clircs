@@ -26,8 +26,13 @@ internal sealed class NicknameCompletion
             return existing.Start + replacement.Length;
         }
 
+        var displayText = InputFormattingControls.ToDisplayText(input.ToString());
+        cursor = TerminalText.GraphemeBoundaryAtOrAfter(displayText, cursor);
+
         var start = cursor;
         while (start > 0 && !char.IsWhiteSpace(input[start - 1])) start--;
+        start = TerminalText.GraphemeBoundaryAtOrAfter(displayText, start);
+
         var prefix = input.ToString(start, cursor - start);
         if (prefix.Length == 0) return null;
 

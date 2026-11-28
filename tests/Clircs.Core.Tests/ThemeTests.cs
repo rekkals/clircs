@@ -4,8 +4,10 @@ using Clircs.Networking;
 using Clircs.Protocol;
 using Clircs.Sessions;
 using Clircs.State;
-using System.Net;
 using System.Globalization;
+using System.Net;
+using System.Reflection;
+using System.Text;
 
 namespace Clircs.Core.Tests;
 
@@ -71,6 +73,8 @@ internal static class ThemeTests
         suite.Add("status windows use a distinct not-applicable target marker", StatusWindowsUseDistinctTargetMarker);
         suite.Add("theme list separates the current theme from available themes", ThemeOverviewIsConcise);
         suite.Add("long input stays on one row and scrolls horizontally", LongInputScrollsHorizontally);
+        suite.Add("Unicode input layout clips and scrolls by terminal columns", UnicodeInputLayoutUsesTerminalColumns);
+        suite.Add("Unicode input keys preserve graphemes during insertion and deletion", UnicodeInputKeysPreserveGraphemes);
         suite.Add("input formatting shortcuts insert IRC control codes", InputFormattingShortcutsInsertControlCodes);
         suite.Add("WHO address columns expand when the viewport grows", WhoAddressesExpandWithViewport);
         suite.Add("status and input rows cannot overwrite the latest output", ChromeRowsReserveLatestOutput);
@@ -2543,6 +2547,68 @@ internal static class ThemeTests
         Assert.Equal(3, movedLeft.ViewStart);
         Assert.Equal(10, movedLeft.CursorColumn);
         Assert.False(movedLeft.Text.Contains('\n'));
+    }
+
+    private static void UnicodeInputLayoutUsesTerminalColumns()
+    {
+        const string prompt = "界>";
+        const string accented = "e\u0301";
+        const string emoji = "\U0001F469\u200D\U0001F4BB";
+        const string input = accented + emoji + "界";
+
+        // The accent fits, and the emoji needs both columns.
+        var clipped = InputLineLayouter.Calculate(prompt, input, cursor: 1, width: 6, previousViewStart: 0);
+        Assert.Equal(accented, clipped.Text);
+        Assert.Equal(4, clipped.CursorColumn);
+        Assert.Equal(1, clipped.PaddingColumns);
+
+        // The scroll target crosses the emoji, so the viewport starts after it.
+        var scrolled = InputLineLayouter.Calculate(
+            prompt, input, input.Length, width: 7, previousViewStart: clipped.ViewStart);
+        Assert.Equal(accented.Length + emoji.Length, scrolled.ViewStart);
+        Assert.Equal("界", scrolled.Text);
+        Assert.Equal(5, scrolled.CursorColumn);
+        Assert.Equal(1, scrolled.PaddingColumns);
+    }
+
+    private static void UnicodeInputKeysPreserveGraphemes()
+    {
+        const string accented = "e\u0301";
+        const string suffix = "\U0001F469";
+        const string pasted = "\U0001F468\u200D\U0001F467";
+        var presenter = new ConsolePresenter();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var presenterType = typeof(ConsolePresenter);
+        var applyKey = presenterType.GetMethod("ApplyKeyUnsafe", flags)!
+            .CreateDelegate<Action<ConsoleKeyInfo>>(presenter);
+        var input = (StringBuilder)presenterType.GetField("_input", flags)!.GetValue(presenter)!;
+
+        void Press(ConsoleKey key, char character = '\0') =>
+            applyKey(new ConsoleKeyInfo(character, key, shift: false, alt: false, control: false));
+
+        void TypeText(string text)
+        {
+            foreach (var codeUnit in text)
+            {
+                Press(ConsoleKey.NoName, codeUnit);
+            }
+        }
+
+        TypeText(accented + suffix);
+        Press(ConsoleKey.LeftArrow);
+        TypeText(pasted);
+        Assert.Equal(accented + pasted + suffix, input.ToString());
+
+        Press(ConsoleKey.LeftArrow);
+        Press(ConsoleKey.Delete);
+        Assert.Equal(accented + suffix, input.ToString());
+
+        Press(ConsoleKey.Backspace);
+        Assert.Equal(suffix, input.ToString());
+
+        Press(ConsoleKey.RightArrow);
+        TypeText("!");
+        Assert.Equal(suffix + "!", input.ToString());
     }
 
     private static void InputFormattingShortcutsInsertControlCodes()

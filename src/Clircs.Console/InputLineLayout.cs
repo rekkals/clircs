@@ -1,10 +1,13 @@
+using System.Globalization;
+
 namespace Clircs.ConsoleClient;
 
 internal sealed record InputLineLayout(
     string Prompt,
     string Text,
     int ViewStart,
-    int CursorColumn);
+    int CursorColumn,
+    int PaddingColumns);
 
 internal static class InputLineLayouter
 {
@@ -18,16 +21,61 @@ internal static class InputLineLayouter
         prompt ??= string.Empty;
         input ??= string.Empty;
         width = Math.Max(2, width);
-        cursor = Math.Clamp(cursor, 0, input.Length);
-        var visiblePrompt = prompt.Length <= width - 2 ? prompt : prompt[..Math.Max(0, width - 2)];
-        var available = Math.Max(1, width - visiblePrompt.Length - 1);
-        var start = Math.Clamp(previousViewStart, 0, input.Length);
-        if (cursor < start) start = cursor;
-        if (cursor > start + available) start = cursor - available;
-        if (input.Length - start < available) start = Math.Max(0, input.Length - available);
-        var visibleLength = Math.Min(available, input.Length - start);
-        var visibleText = visibleLength == 0 ? string.Empty : input.Substring(start, visibleLength);
-        var cursorColumn = Math.Min(width - 1, visiblePrompt.Length + cursor - start);
-        return new InputLineLayout(visiblePrompt, visibleText, start, cursorColumn);
+
+        var promptLength = FittingLength(prompt.AsSpan(), width - 2, out var promptColumns);
+        var available = width - 1 - promptColumns;
+        var text = input.AsSpan();
+
+        cursor = TerminalText.GraphemeBoundaryAtOrAfter(text, cursor);
+        var start = TerminalText.GraphemeAt(text, Math.Min(previousViewStart, cursor)).Start;
+        var startColumn = TerminalText.MeasureColumns(text[..start]);
+        var cursorColumn = startColumn + TerminalText.MeasureColumns(text[start..cursor]);
+        var inputColumns = cursorColumn + TerminalText.MeasureColumns(text[cursor..]);
+        var desiredStartColumn = Math.Clamp(
+            startColumn,
+            Math.Max(0, cursorColumn - available),
+            Math.Max(0, inputColumns - available));
+
+        if (startColumn > desiredStartColumn)
+        {
+            start = 0;
+            startColumn = 0;
+        }
+
+        while (startColumn < desiredStartColumn)
+        {
+            var graphemeLength = StringInfo.GetNextTextElementLength(text[start..]);
+            startColumn += TerminalText.MeasureGrapheme(text.Slice(start, graphemeLength));
+            start += graphemeLength;
+        }
+
+        var visibleLength = FittingLength(text[start..], available, out var visibleColumns);
+        return new InputLineLayout(
+            prompt[..promptLength],
+            input.Substring(start, visibleLength),
+            start,
+            promptColumns + cursorColumn - startColumn,
+            available - visibleColumns);
+    }
+
+    private static int FittingLength(ReadOnlySpan<char> text, int maximumColumns, out int columns)
+    {
+        var length = 0;
+        columns = 0;
+
+        while (length < text.Length)
+        {
+            var graphemeLength = StringInfo.GetNextTextElementLength(text[length..]);
+            var graphemeColumns = TerminalText.MeasureGrapheme(text.Slice(length, graphemeLength));
+            if (columns + graphemeColumns > maximumColumns)
+            {
+                break;
+            }
+
+            length += graphemeLength;
+            columns += graphemeColumns;
+        }
+
+        return length;
     }
 }
