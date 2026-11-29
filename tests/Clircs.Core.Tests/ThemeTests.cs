@@ -75,6 +75,7 @@ internal static class ThemeTests
         suite.Add("theme list separates the current theme from available themes", ThemeOverviewIsConcise);
         suite.Add("long input stays on one row and scrolls horizontally", LongInputScrollsHorizontally);
         suite.Add("Unicode input layout clips and scrolls by terminal columns", UnicodeInputLayoutUsesTerminalColumns);
+        suite.Add("input repaint shows the caret after positioning it", InputRowRepaintShowsCaretAfterPositioning);
         suite.Add("Unicode input keys preserve graphemes during insertion and deletion", UnicodeInputKeysPreserveGraphemes);
         suite.Add("input formatting shortcuts insert IRC control codes", InputFormattingShortcutsInsertControlCodes);
         suite.Add("WHO address columns expand when the viewport grows", WhoAddressesExpandWithViewport);
@@ -2724,6 +2725,20 @@ internal static class ThemeTests
             previousViewStart: classicFit.ViewStart, widthMode: TerminalWidthMode.ClassicConsole);
         Assert.Equal(
             new InputLineLayout(prompt, emoji + "界", accented.Length, 10, 0), classicScrolled);
+    }
+
+    private static void InputRowRepaintShowsCaretAfterPositioning()
+    {
+        var layout = new InputLineLayout(
+            "[status] ", "界e\u0301", ViewStart: 0, CursorColumn: 11, PaddingColumns: 5);
+
+        const string expected =
+            "\u001b[?25l\u001b[24;1H" +
+            "\u001b[90m[status] \u001b[0m界e\u0301\u001b[K" +
+            "\u001b[12G\u001b[?25h";
+
+        Assert.Equal(expected, ConsolePresenter.FormatInputRowRepaint(
+            layout, ConsoleColor.DarkGray, viewportRow: 24));
     }
 
     private static void UnicodeInputKeysPreserveGraphemes()

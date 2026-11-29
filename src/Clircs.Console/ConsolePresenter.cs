@@ -47,6 +47,7 @@ internal sealed class ConsolePresenter
     private TerminalTheme _theme = TerminalTheme.BuiltIns["clircs"];
     private bool _showHosts = true;
     private bool _fullScreen;
+    private bool _virtualTerminalEnabled;
     private bool _redrawing;
     private int _eventBatchDepth;
     private bool _eventBatchOutputStarted;
@@ -97,17 +98,17 @@ internal sealed class ConsolePresenter
     {
         if (!HasInteractiveConsole || _fullScreen) return;
 
-        var virtualTerminalEnabled = false;
+        _virtualTerminalEnabled = false;
         var output = GetStdHandle(-11);
         if (output != IntPtr.Zero && output != new IntPtr(-1) && GetConsoleMode(output, out var mode))
         {
             _originalOutputMode = mode;
-            virtualTerminalEnabled = SetConsoleMode(output, mode | 0x0004);
+            _virtualTerminalEnabled = SetConsoleMode(output, mode | 0x0004);
         }
 
         Console.Write(FullScreenEnterSequence);
         _fullScreen = true;
-        WidthMode = virtualTerminalEnabled
+        WidthMode = _virtualTerminalEnabled
             ? ProbeWidthMode()
             : TerminalWidthMode.Graphemes;
         _observedWidth = _renderedWidth = Console.BufferWidth;
@@ -163,6 +164,7 @@ internal sealed class ConsolePresenter
             var output = GetStdHandle(-11);
             if (output != IntPtr.Zero && output != new IntPtr(-1)) SetConsoleMode(output, mode);
         }
+        _virtualTerminalEnabled = false;
         _fullScreen = false;
     }
 
@@ -1728,16 +1730,8 @@ internal sealed class ConsolePresenter
 
     private void UpdateInputRowUnsafe(Action? update = null)
     {
-        SetCursorVisibleUnsafe(false);
-        try
-        {
-            update?.Invoke();
-            RenderInputRowUnsafe();
-        }
-        finally
-        {
-            SetCursorVisibleUnsafe(true);
-        }
+        update?.Invoke();
+        RenderInputRowUnsafe(updateCaretVisibility: true);
     }
 
     private static void SetCursorVisibleUnsafe(bool visible)
@@ -1764,24 +1758,73 @@ internal sealed class ConsolePresenter
         WriteTopicBarUnsafe(width);
     }
 
-    private void RenderInputRowUnsafe()
+    private void RenderInputRowUnsafe(bool updateCaretVisibility = false)
     {
         var width = Math.Max(2, Console.BufferWidth);
         var statusTop = Math.Clamp(_renderTop, 0, Console.BufferHeight - 1);
         var inputTop = Math.Min(Console.BufferHeight - 1, statusTop + 1);
-        Console.SetCursorPosition(0, inputTop);
         var renderedInput = _maskInput
             ? new string('*', _input.Length)
             : GetInputDisplayTextUnsafe();
         var layout = InputLineLayouter.Calculate(
             _prompt, renderedInput, _inputCursor, width, _inputViewStart, WidthMode);
         _inputViewStart = layout.ViewStart;
-        WriteColoredUnsafe(layout.Prompt, _theme.Dim);
-        Console.Write(_fullScreen
-            ? layout.Text + "\u001b[K"
-            : layout.Text.PadRight(layout.Text.Length + layout.PaddingColumns));
-        Console.SetCursorPosition(layout.CursorColumn, inputTop);
+
+        if (updateCaretVisibility && _virtualTerminalEnabled)
+        {
+            var viewportRow = inputTop - Console.WindowTop + 1;
+            if (viewportRow >= 1 && viewportRow <= Console.WindowHeight &&
+                Console.WindowLeft == 0 && width == Console.WindowWidth)
+            {
+                try
+                {
+                    Console.Write(FormatInputRowRepaint(layout, _theme.Dim, viewportRow));
+                }
+                catch
+                {
+                    SetCursorVisibleUnsafe(true);
+                    throw;
+                }
+
+                return;
+            }
+        }
+
+        if (updateCaretVisibility) SetCursorVisibleUnsafe(false);
+        try
+        {
+            Console.SetCursorPosition(0, inputTop);
+            if (_virtualTerminalEnabled)
+            {
+                Console.Write(FormatInputRowText(layout, _theme.Dim));
+            }
+            else
+            {
+                WriteColoredUnsafe(layout.Prompt, _theme.Dim);
+                Console.Write(layout.Text.PadRight(layout.Text.Length + layout.PaddingColumns));
+            }
+            Console.SetCursorPosition(layout.CursorColumn, inputTop);
+        }
+        finally
+        {
+            if (updateCaretVisibility) SetCursorVisibleUnsafe(true);
+        }
     }
+
+    private static string FormatInputRowText(InputLineLayout layout, ConsoleColor promptColor) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"\u001b[{AnsiForeground(promptColor)}m{layout.Prompt}\u001b[0m{layout.Text}\u001b[K");
+
+    internal static string FormatInputRowRepaint(
+        InputLineLayout layout,
+        ConsoleColor promptColor,
+        int viewportRow) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"\u001b[?25l\u001b[{viewportRow};1H" +
+            $"{FormatInputRowText(layout, promptColor)}" +
+            $"\u001b[{layout.CursorColumn + 1}G\u001b[?25h");
 
     internal static int ChromeStatusRow(int windowTop, int windowHeight, int bufferHeight) =>
         Math.Max(windowTop, Math.Min(Math.Max(0, bufferHeight - 2), windowTop + windowHeight - 2));
