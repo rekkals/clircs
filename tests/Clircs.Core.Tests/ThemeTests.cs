@@ -99,6 +99,7 @@ internal static class ThemeTests
         suite.Add("stored text roles follow the current theme", StoredTextRolesFollowCurrentTheme);
         suite.Add("fixed text colors remain independent of themes", FixedTextColorsRemainIndependent);
         suite.Add("IRC colors override text bases and resets restore them", IrcColorsOverrideTextBases);
+        suite.Add("highlighted sender uses the VT theme color", HighlightedSenderUsesVtThemeColor);
         suite.Add("client-built information tables retain IRC styling", ClientTablesRetainIrcStyling);
     }
 
@@ -982,6 +983,42 @@ internal static class ThemeTests
                         theme, style, ConsoleColor.Gray));
             }
         }
+    }
+
+    private static void HighlightedSenderUsesVtThemeColor()
+    {
+        var presenter = new ConsolePresenter();
+        typeof(ConsolePresenter)
+            .GetField("_virtualTerminalEnabled", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(presenter, true);
+
+        var formatted = IrcTextFormatting.Parse("\u000304hello slakker");
+        var message = new SessionEvent(
+            NetworkSessionId.New(),
+            BufferId.New(),
+            SessionEventKind.Message,
+            $"<Alice> {formatted.PlainText}",
+            DateTimeOffset.UnixEpoch,
+            new Dictionary<string, string?>
+            {
+                ["nick"] = "Alice",
+                ["message"] = formatted.PlainText
+            },
+            FormattedContent: formatted)
+        {
+            IsHighlighted = true
+        };
+
+        var row = CaptureRows(() =>
+            presenter.EventRows(message, "#test", 0, int.MaxValue, width: 80)).Single();
+
+        const string expected =
+            "\u001b[37m<\u001b[0m" +
+            "\u001b[93mAlice\u001b[0m" +
+            "\u001b[37m> \u001b[0m" +
+            "\u001b[91;40mhello slakker\u001b[0m";
+
+        Assert.True(row.EndsWith(expected, StringComparison.Ordinal));
     }
 
     private static void ClientTablesRetainIrcStyling()

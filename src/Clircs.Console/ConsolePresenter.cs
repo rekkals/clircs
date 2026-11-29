@@ -309,7 +309,7 @@ internal sealed class ConsolePresenter
     internal static bool IsStartupEvent(SessionEvent sessionEvent) =>
         SessionEventPresentation.From(sessionEvent).Subtype == SessionEventSubtype.Startup;
 
-    private static void WriteStartupLineUnsafe(string text, ConsoleColor color)
+    private void WriteStartupLineUnsafe(string text, ConsoleColor color)
     {
         WriteColoredUnsafe(text, color);
         Console.WriteLine();
@@ -1514,7 +1514,7 @@ internal sealed class ConsolePresenter
                     }
                     else
                     {
-                        WriteColoredUnsafe(text[from..to], range.Color);
+                        target.WriteColoredUnsafe(text.AsSpan(from, to - from), range.Color);
                     }
                 }
 
@@ -2216,19 +2216,21 @@ internal sealed class ConsolePresenter
 
     private void SetConsoleColorsUnsafe(ConsoleColor foreground, ConsoleColor background)
     {
-        if (_fullScreen)
+        if (_virtualTerminalEnabled)
         {
             Console.Write($"\u001b[{AnsiForeground(foreground)};{AnsiBackground(background)}m");
-            return;
         }
-        Console.ForegroundColor = foreground;
-        Console.BackgroundColor = background;
+        else if (HasInteractiveConsole)
+        {
+            Console.ForegroundColor = foreground;
+            Console.BackgroundColor = background;
+        }
     }
 
     private void ResetConsoleColorsUnsafe()
     {
-        if (_fullScreen) Console.Write("\u001b[0m");
-        else Console.ResetColor();
+        if (_virtualTerminalEnabled) Console.Write("\u001b[0m");
+        else if (HasInteractiveConsole) Console.ResetColor();
     }
 
     internal static int AnsiForeground(ConsoleColor color) => color switch
@@ -2383,9 +2385,8 @@ internal sealed class ConsolePresenter
                 }
                 else
                 {
-                    if (HasInteractiveConsole) Console.ForegroundColor = wrapped.Color;
-                    WriteHyperlinkedRangeUnsafe(wrapped.Text, line.TextOffset, line.Text.Length);
-                    if (HasInteractiveConsole) Console.ResetColor();
+                    WriteColoredEventRangeUnsafe(
+                        wrapped.Text, line.TextOffset, line.Text.Length, wrapped.Color);
                 }
 
                 Console.WriteLine();
@@ -2411,7 +2412,7 @@ internal sealed class ConsolePresenter
     {
         if (length <= 0) return;
 
-        if (_fullScreen)
+        if (_virtualTerminalEnabled)
         {
             var output = new StringBuilder();
             AppendIrcFormattedRange(
@@ -2434,7 +2435,7 @@ internal sealed class ConsolePresenter
                 if (run.Style.Reverse) (foreground, background) = (background, foreground);
                 if (run.Style.Bold) foreground = Brighten(foreground);
                 SetConsoleColorsUnsafe(foreground, background);
-                WriteHyperlinkedRangeUnsafe(formatted.PlainText, sliceStart, sliceEnd - sliceStart);
+                Console.Write(formatted.PlainText.AsSpan(sliceStart, sliceEnd - sliceStart));
                 ResetConsoleColorsUnsafe();
             }
             if (runEnd >= end) break;
@@ -2519,18 +2520,18 @@ internal sealed class ConsolePresenter
         _ => color
     };
 
-    private void WriteHyperlinkedRangeUnsafe(string text, int start, int length)
+    private void WriteColoredEventRangeUnsafe(string text, int start, int length, ConsoleColor color)
     {
         if (length <= 0) return;
-        if (!_fullScreen)
+        if (!_virtualTerminalEnabled)
         {
-            Console.Write(text.AsSpan(start, length));
+            WriteColoredUnsafe(text.AsSpan(start, length), color);
             return;
         }
 
         var output = new StringBuilder();
         AppendHyperlinkedRange(output, text, start, length);
-        Console.Write(output.ToString());
+        WriteColoredUnsafe(output.ToString(), color);
     }
 
     private void BeginOutputUnsafe()
@@ -2546,7 +2547,7 @@ internal sealed class ConsolePresenter
 
     private void EndOutputUnsafe()
     {
-        Console.ResetColor();
+        ResetConsoleColorsUnsafe();
         if (_eventBatchDepth > 0) return;
         FinishOutputUnsafe();
     }
@@ -2562,11 +2563,19 @@ internal sealed class ConsolePresenter
         }
     }
 
-    private static void WriteColoredUnsafe(string text, ConsoleColor color)
+    private void WriteColoredUnsafe(ReadOnlySpan<char> text, ConsoleColor color)
     {
+        if (_virtualTerminalEnabled)
+        {
+            Console.Write(string.Create(
+                CultureInfo.InvariantCulture,
+                $"\u001b[{AnsiForeground(color)}m{text}\u001b[0m"));
+            return;
+        }
+
         if (HasInteractiveConsole) Console.ForegroundColor = color;
         Console.Write(text);
-        if (HasInteractiveConsole) Console.ResetColor();
+        ResetConsoleColorsUnsafe();
     }
 
     private void ClearTopicBarRowUnsafe(int width)
