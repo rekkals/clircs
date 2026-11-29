@@ -73,6 +73,8 @@ internal sealed class ConsolePresenter
 
     private static bool HasInteractiveConsole => !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
+    private TerminalWidthMode WidthMode { get; set; } = TerminalWidthMode.Graphemes;
+
     public int ViewportContentRows => HasInteractiveConsole
         ? Math.Max(1, Console.WindowHeight - 2 - (_topicBar is null ? 0 : 1))
         : 50;
@@ -83,7 +85,8 @@ internal sealed class ConsolePresenter
     {
         if (!HasInteractiveConsole) return 50;
         var headerWidth = Math.Max(1, width - 1);
-        var hasHeader = BufferHeaderComposer.Compose(header, headerWidth, _theme.HeaderSeparator) is not null;
+        var hasHeader = BufferHeaderComposer.Compose(
+            header, headerWidth, _theme.HeaderSeparator, WidthMode) is not null;
         return ContentRowsForHeight(Console.WindowHeight, hasHeader);
     }
 
@@ -93,17 +96,61 @@ internal sealed class ConsolePresenter
     public void EnterFullScreen()
     {
         if (!HasInteractiveConsole || _fullScreen) return;
+
+        var virtualTerminalEnabled = false;
         var output = GetStdHandle(-11);
         if (output != IntPtr.Zero && output != new IntPtr(-1) && GetConsoleMode(output, out var mode))
         {
             _originalOutputMode = mode;
-            SetConsoleMode(output, mode | 0x0004);
+            virtualTerminalEnabled = SetConsoleMode(output, mode | 0x0004);
         }
+
         Console.Write(FullScreenEnterSequence);
         _fullScreen = true;
+        WidthMode = virtualTerminalEnabled
+            ? ProbeWidthMode()
+            : TerminalWidthMode.Graphemes;
         _observedWidth = _renderedWidth = Console.BufferWidth;
         _observedHeight = _renderedHeight = Console.WindowHeight;
         _resizeObservedAt = DateTimeOffset.UtcNow;
+    }
+
+    private static TerminalWidthMode ProbeWidthMode()
+    {
+        try
+        {
+            var start = Console.GetCursorPosition();
+            var available = Math.Min(Console.BufferWidth, Console.WindowWidth) - start.Left;
+            if (available < 12)
+            {
+                return TerminalWidthMode.Graphemes;
+            }
+
+            try
+            {
+                Console.Write("e\u0301");
+                var afterAccent = Console.GetCursorPosition();
+                Console.Write(" \U0001F469\u200D\U0001F4BB");
+                var afterEmoji = Console.GetCursorPosition();
+
+                var accentColumns = afterAccent.Left - start.Left;
+                var emojiColumns = afterEmoji.Left - afterAccent.Left - 1;
+                return afterAccent.Top == start.Top &&
+                    afterEmoji.Top == start.Top &&
+                    accentColumns == 2 &&
+                    emojiColumns == 5
+                    ? TerminalWidthMode.ClassicConsole
+                    : TerminalWidthMode.Graphemes;
+            }
+            finally
+            {
+                Console.Write("\u001b[2J\u001b[H");
+            }
+        }
+        catch (Exception exception) when (exception is IOException or PlatformNotSupportedException)
+        {
+            return TerminalWidthMode.Graphemes;
+        }
     }
 
     public void ExitFullScreen()
@@ -193,7 +240,8 @@ internal sealed class ConsolePresenter
         _topicBar = BufferHeaderComposer.Compose(
             model.Header,
             Math.Max(1, EffectiveWidth(width) - 1),
-            _theme.HeaderSeparator);
+            _theme.HeaderSeparator,
+            WidthMode);
         _statusBar = model.Status;
         if (_readingInput && !_specialInputActive)
         {
@@ -888,7 +936,7 @@ internal sealed class ConsolePresenter
             return WrapEvent(sessionEvent, bufferName, consoleWidth).Lines.Count;
         }
 
-        var writer = new PresentationRowWriter(null, consoleWidth, 0, int.MaxValue);
+        var writer = new PresentationRowWriter(null, consoleWidth, 0, int.MaxValue, WidthMode);
         LayoutPresentation(block, EventPrefix(sessionEvent, bufferName), consoleWidth, writer);
         return writer.RowCount;
     }
@@ -897,22 +945,25 @@ internal sealed class ConsolePresenter
 
     private static int EffectiveWidth(int? width) => width ?? (HasInteractiveConsole ? Math.Max(2, Console.BufferWidth) : 120);
 
-    private static int PresentationColumns(string text) =>
-        TerminalText.MeasureColumns(text) + text.AsSpan().Count('\t');
+    private static int PresentationColumns(string text, TerminalWidthMode widthMode) =>
+        TerminalText.MeasureColumns(text, widthMode) + text.AsSpan().Count('\t');
 
-    private static int PresentationGraphemeColumns(ReadOnlySpan<char> grapheme) =>
-        grapheme[0] == '\t' ? 1 : TerminalText.MeasureGrapheme(grapheme);
+    private static int PresentationGraphemeColumns(
+        ReadOnlySpan<char> grapheme,
+        TerminalWidthMode widthMode) =>
+        grapheme[0] == '\t' ? 1 : TerminalText.MeasureGrapheme(grapheme, widthMode);
 
-    private static int PresentationFieldLabelWidth(PresentationBlock block) =>
+    private static int PresentationFieldLabelWidth(PresentationBlock block, TerminalWidthMode widthMode) =>
         block.FieldLabelWidth ?? (block.Fields ?? [])
             .Where(field => !field.IsSectionHeading)
-            .Select(field => PresentationColumns(field.Label))
+            .Select(field => PresentationColumns(field.Label, widthMode))
             .DefaultIfEmpty(0)
             .Max();
 
     internal static FieldLayout? CalculateFieldLayout(
         PresentationBlock block,
-        int availableWidth)
+        int availableWidth,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         if (!block.AutoFieldColumns ||
             block.Fields is not { Count: > 1 } fields ||
@@ -927,7 +978,7 @@ internal sealed class ConsolePresenter
         availableWidth = Math.Max(0, availableWidth);
         var labelWidth = Math.Max(
             block.FieldLabelWidth ?? 0,
-            fields.Max(field => PresentationColumns(field.Label)));
+            fields.Max(field => PresentationColumns(field.Label, widthMode)));
         var minimumColumnWidth = labelWidth + 2 + minimumValueWidth;
         var columnCount = Math.Min(
             fields.Count,
@@ -956,7 +1007,7 @@ internal sealed class ConsolePresenter
 
                 // The wrapper reserves its final column so give this cell its full width.
                 var value = field.FormattedValue?.PlainText ?? field.Value;
-                var wrapped = TerminalWordWrapper.Wrap(leading, leading, value, columnWidth + 1);
+                var wrapped = TerminalWordWrapper.Wrap(leading, leading, value, columnWidth + 1, widthMode);
 
                 for (var line = 0; line < wrapped.Count; line++)
                 {
@@ -989,26 +1040,27 @@ internal sealed class ConsolePresenter
     private static (int ColumnWidth, int Columns) CalculateGridLayout(
         IReadOnlyList<string> grid,
         int availableWidth,
-        int bracketWidth)
+        int bracketWidth,
+        TerminalWidthMode widthMode)
     {
         var available = Math.Max(8, availableWidth);
-        var longest = Math.Min(Math.Max(1, available - bracketWidth), grid.Max(PresentationColumns));
+        var longest = Math.Min(Math.Max(1, available - bracketWidth), grid.Max(cell => PresentationColumns(cell, widthMode)));
         var columnWidth = Math.Min(available, longest + bracketWidth + 2);
         var columns = Math.Max(1, available / Math.Max(1, columnWidth));
         columnWidth = Math.Max(1, available / columns);
         return (columnWidth, columns);
     }
 
-    internal static TableLayout CalculateTableLayout(PresentationTable table, int available)
+    internal static TableLayout CalculateTableLayout(PresentationTable table, int available, TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         var preserved = table.PreserveColumns ?? new HashSet<int>();
         var visible = Enumerable.Range(0, table.Columns.Count).ToList();
-        var headerWidths = table.Columns.Select(PresentationColumns).ToArray();
+        var headerWidths = table.Columns.Select(column => PresentationColumns(column, widthMode)).ToArray();
         var widths = Enumerable.Range(0, table.Columns.Count)
             .Select(index => Math.Max(headerWidths[index],
                 table.Rows.Count == 0
                     ? 0
-                    : table.Rows.Max(row => index < row.Count ? PresentationColumns(row[index]) : 0)))
+                    : table.Rows.Max(row => index < row.Count ? PresentationColumns(row[index], widthMode) : 0)))
             .Select((width, index) =>
             {
                 var maximum = table.MaximumWidths is not null && index < table.MaximumWidths.Count
@@ -1108,7 +1160,7 @@ internal sealed class ConsolePresenter
         lock (_consoleLock)
         {
             var consoleWidth = EffectiveWidth(width);
-            var writer = new PresentationRowWriter(this, consoleWidth, skipRows, takeRows);
+            var writer = new PresentationRowWriter(this, consoleWidth, skipRows, takeRows, WidthMode);
             try
             {
                 LayoutPresentation(block, EventPrefix(sessionEvent, bufferName), consoleWidth, writer);
@@ -1126,7 +1178,7 @@ internal sealed class ConsolePresenter
         int consoleWidth,
         PresentationRowWriter writer)
     {
-        var sideColumns = PresentationColumns(prefix) + PresentationColumns(_theme.InfoSide);
+        var sideColumns = PresentationColumns(prefix, WidthMode) + PresentationColumns(_theme.InfoSide, WidthMode);
         var available = consoleWidth - sideColumns - 1;
 
         writer.Write(prefix, _theme.Dim);
@@ -1150,7 +1202,7 @@ internal sealed class ConsolePresenter
         writer.EndLine();
         if (writer.IsComplete) return;
 
-        var fieldLayout = CalculateFieldLayout(block, available);
+        var fieldLayout = CalculateFieldLayout(block, available, WidthMode);
         if (fieldLayout is not null)
         {
             var rowColumns = sideColumns + fieldLayout.Columns.Count * fieldLayout.ColumnWidth +
@@ -1172,7 +1224,7 @@ internal sealed class ConsolePresenter
                         writer.WritePadded(label, fieldLayout.LabelWidth, _theme.Label);
                         writer.Write("  ", _theme.Normal);
                         WriteFieldValue(line.Field, line.Text, line.TextOffset);
-                        usedColumns = fieldLayout.LabelWidth + 2 + PresentationColumns(line.Text);
+                        usedColumns = fieldLayout.LabelWidth + 2 + PresentationColumns(line.Text, WidthMode);
                     }
 
                     if (column < fieldLayout.Columns.Count - 1)
@@ -1186,7 +1238,7 @@ internal sealed class ConsolePresenter
         }
         else if (block.Fields is { Count: > 0 } fields)
         {
-            var labelWidth = PresentationFieldLabelWidth(block);
+            var labelWidth = PresentationFieldLabelWidth(block, WidthMode);
             var continuationLeading = new string(' ', sideColumns + labelWidth + 2);
             foreach (var field in fields)
             {
@@ -1202,7 +1254,7 @@ internal sealed class ConsolePresenter
                 {
                     var headingLeading = new string(' ', sideColumns + 1);
                     foreach (var line in TerminalWordWrapper.Wrap(
-                        headingLeading, headingLeading, field.Label, consoleWidth))
+                        headingLeading, headingLeading, field.Label, consoleWidth, WidthMode))
                     {
                         if (writer.IsComplete) return;
                         WriteSide();
@@ -1213,12 +1265,12 @@ internal sealed class ConsolePresenter
                     continue;
                 }
 
-                var firstLabelWidth = Math.Max(labelWidth, PresentationColumns(field.Label));
+                var firstLabelWidth = Math.Max(labelWidth, PresentationColumns(field.Label, WidthMode));
                 var firstLeading = firstLabelWidth == labelWidth
                     ? continuationLeading
                     : new string(' ', sideColumns + firstLabelWidth + 2);
                 var value = field.FormattedValue?.PlainText ?? field.Value;
-                var lines = TerminalWordWrapper.Wrap(firstLeading, continuationLeading, value, consoleWidth);
+                var lines = TerminalWordWrapper.Wrap(firstLeading, continuationLeading, value, consoleWidth, WidthMode);
                 for (var index = 0; index < lines.Count && !writer.IsComplete; index++)
                 {
                     WriteSide();
@@ -1243,9 +1295,9 @@ internal sealed class ConsolePresenter
         if (block.Grid is { Count: > 0 } grid)
         {
             var bracketWidth = block.BracketGridCells
-                ? PresentationColumns(_theme.GridOpen) + PresentationColumns(_theme.GridClose)
+                ? PresentationColumns(_theme.GridOpen, WidthMode) + PresentationColumns(_theme.GridClose, WidthMode)
                 : 0;
-            var calculated = CalculateGridLayout(grid, available, bracketWidth);
+            var calculated = CalculateGridLayout(grid, available, bracketWidth, WidthMode);
             var columnWidth = Math.Max(1, block.GridColumnWidth ?? calculated.ColumnWidth);
             var columns = Math.Max(1, block.GridColumns ?? calculated.Columns);
             var cellWidth = Math.Max(1, columnWidth - bracketWidth);
@@ -1277,7 +1329,7 @@ internal sealed class ConsolePresenter
 
         if (block.Table is { } table)
         {
-            var layout = CalculateTableLayout(table, Math.Max(20, available));
+            var layout = CalculateTableLayout(table, Math.Max(20, available), WidthMode);
             var rowColumns = sideColumns + layout.VisibleColumns.Sum(index => layout.Widths[index] + 2);
 
             if (!writer.TrySkipSingleRow(rowColumns))
@@ -1348,7 +1400,8 @@ internal sealed class ConsolePresenter
         ConsolePresenter? presenter,
         int width,
         int skipRows,
-        int takeRows)
+        int takeRows,
+        TerminalWidthMode widthMode)
     {
         private readonly int _lineWidth = Math.Max(2, width - 1);
         private readonly int _skipRows = Math.Max(0, skipRows);
@@ -1374,7 +1427,7 @@ internal sealed class ConsolePresenter
         public void WritePadded(string text, int columns, ConsoleColor color)
         {
             Write(text, color);
-            WriteSpaces(columns - PresentationColumns(text), color);
+            WriteSpaces(columns - PresentationColumns(text, widthMode), color);
         }
 
         public void WriteCell(
@@ -1410,7 +1463,7 @@ internal sealed class ConsolePresenter
             for (var offset = 0; offset < text.Length && !IsComplete;)
             {
                 var length = StringInfo.GetNextTextElementLength(text.AsSpan(offset));
-                var glyphColumns = PresentationGraphemeColumns(text.AsSpan(offset, length));
+                var glyphColumns = PresentationGraphemeColumns(text.AsSpan(offset, length), widthMode);
                 if (columns + glyphColumns > _lineWidth)
                 {
                     EmitRow(text, rowStart, offset);
@@ -1469,11 +1522,11 @@ internal sealed class ConsolePresenter
             RowCount++;
         }
 
-        private static (int Length, int Columns, bool Ellipsis) FitCell(string text, int width)
+        private (int Length, int Columns, bool Ellipsis) FitCell(string text, int width)
         {
             if (width <= 0) return (0, 0, false);
 
-            var fullWidth = PresentationColumns(text);
+            var fullWidth = PresentationColumns(text, widthMode);
             if (fullWidth <= width) return (text.Length, fullWidth, false);
 
             var limit = Math.Max(1, width - 1);
@@ -1482,7 +1535,7 @@ internal sealed class ConsolePresenter
             while (length < text.Length)
             {
                 var graphemeLength = StringInfo.GetNextTextElementLength(text.AsSpan(length));
-                var graphemeColumns = PresentationGraphemeColumns(text.AsSpan(length, graphemeLength));
+                var graphemeColumns = PresentationGraphemeColumns(text.AsSpan(length, graphemeLength), widthMode);
                 if (columns + graphemeColumns > limit) break;
                 length += graphemeLength;
                 columns += graphemeColumns;
@@ -1721,7 +1774,7 @@ internal sealed class ConsolePresenter
             ? new string('*', _input.Length)
             : GetInputDisplayTextUnsafe();
         var layout = InputLineLayouter.Calculate(
-            _prompt, renderedInput, _inputCursor, width, _inputViewStart);
+            _prompt, renderedInput, _inputCursor, width, _inputViewStart, WidthMode);
         _inputViewStart = layout.ViewStart;
         WriteColoredUnsafe(layout.Prompt, _theme.Dim);
         Console.Write(_fullScreen
@@ -1754,7 +1807,8 @@ internal sealed class ConsolePresenter
         var topicBar = BufferHeaderComposer.Compose(
             _bufferHeader,
             Math.Max(1, width - 1),
-            _theme.HeaderSeparator);
+            _theme.HeaderSeparator,
+            WidthMode);
         _topicBar = topicBar;
         if (!HasInteractiveConsole || (topicBar is null && !_topicBarWasVisible)) return;
 
@@ -1899,12 +1953,12 @@ internal sealed class ConsolePresenter
     {
         if (_fullScreen)
         {
-            Console.Write(FormatStatusBarRow(_statusBar, _theme, width));
+            Console.Write(FormatStatusBarRow(_statusBar, _theme, width, WidthMode));
             return;
         }
 
         EraseCurrentRowUnsafe(width);
-        foreach (var segment in BuildStatusBarSegments(_statusBar, _theme, width))
+        foreach (var segment in BuildStatusBarSegments(_statusBar, _theme, width, WidthMode))
         {
             SetConsoleColorsUnsafe(segment.Foreground, _theme.StatusBackground);
             Console.Write(segment.Text);
@@ -1915,11 +1969,12 @@ internal sealed class ConsolePresenter
     internal static string FormatStatusBarRow(
         StatusBarModel status,
         TerminalTheme theme,
-        int width)
+        int width,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         var output = new StringBuilder();
         ConsoleColor? foreground = null;
-        foreach (var segment in BuildStatusBarSegments(status, theme, width))
+        foreach (var segment in BuildStatusBarSegments(status, theme, width, widthMode))
         {
             if (foreground != segment.Foreground)
             {
@@ -1939,13 +1994,14 @@ internal sealed class ConsolePresenter
     private static IReadOnlyList<(string Text, ConsoleColor Foreground)> BuildStatusBarSegments(
         StatusBarModel status,
         TerminalTheme theme,
-        int width)
+        int width,
+        TerminalWidthMode widthMode)
     {
         var segments = new List<(string Text, ConsoleColor Foreground)>();
         var activityLayout = CalculateStatusActivityLayout(status.Activity, width);
         var fullContext = string.Join(theme.StatusSeparator, status.Fields);
         var maximumContext = Math.Max(0, width - 1) - activityLayout.Width;
-        var (visibleLength, contextColumns, ellipsis) = FitStatusContext(fullContext, maximumContext);
+        var (visibleLength, contextColumns, ellipsis) = FitStatusContext(fullContext, maximumContext, widthMode);
         var paddedContext = fullContext[..visibleLength] +
             (ellipsis ? "…" : string.Empty) +
             new string(' ', maximumContext - contextColumns);
@@ -2054,11 +2110,12 @@ internal sealed class ConsolePresenter
 
     internal static (int VisibleLength, int Columns, bool Ellipsis) FitStatusContext(
         string context,
-        int maximumColumns)
+        int maximumColumns,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         if (maximumColumns <= 0) return (0, 0, false);
 
-        var fit = TerminalText.FitPrefix(context, maximumColumns);
+        var fit = TerminalText.FitPrefix(context, maximumColumns, widthMode);
         if (fit.Length == context.Length)
         {
             return (fit.Length, fit.Columns, false);
@@ -2066,7 +2123,7 @@ internal sealed class ConsolePresenter
 
         if (maximumColumns == 1) return (0, 0, false);
 
-        fit = TerminalText.FitPrefix(context, maximumColumns - 1);
+        fit = TerminalText.FitPrefix(context, maximumColumns - 1, widthMode);
         return (fit.Length, fit.Columns + 1, true);
     }
 
@@ -2232,7 +2289,7 @@ internal sealed class ConsolePresenter
             return WrapFormatted(prefix + leadingText, formattedContent, defaultColor);
         }
 
-        return new WrappedEvent(TerminalWordWrapper.Wrap(prefix, text, width), text, null, defaultColor);
+        return new WrappedEvent(TerminalWordWrapper.Wrap(prefix, text, width, WidthMode), text, null, defaultColor);
 
         WrappedEvent WrapFormatted(
             string leading,
@@ -2240,7 +2297,7 @@ internal sealed class ConsolePresenter
             ConsoleColor color,
             (string Text, ConsoleColor Color)[]? highlightLeading = null) =>
             new(
-                TerminalWordWrapper.Wrap(leading, formatted.PlainText, width),
+                TerminalWordWrapper.Wrap(leading, formatted.PlainText, width, WidthMode),
                 formatted.PlainText,
                 formatted,
                 color,

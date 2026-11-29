@@ -24,7 +24,8 @@ internal static class BufferHeaderComposer
     public static BufferHeaderLayout? Compose(
         BufferHeaderModel model,
         int width,
-        string separator = " | ")
+        string separator = " | ",
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         width = Math.Max(1, width);
         separator = string.IsNullOrEmpty(separator) ? " | " : separator;
@@ -41,19 +42,19 @@ internal static class BufferHeaderComposer
             .OrderByDescending(item => item.Priority)
             .ToList();
 
-        var auxiliary = FitAuxiliary(items, width, primary.Length > 0, separator);
+        var auxiliary = FitAuxiliary(items, width, primary.Length > 0, separator, widthMode);
         if (primary.Length == 0)
         {
-            return CreateLayout(Clip(auxiliary, width).Text, 0);
+            return CreateLayout(Clip(auxiliary, width, widthMode).Text, 0);
         }
         if (auxiliary.Length == 0)
         {
             return PrimaryOnly();
         }
 
-        var primaryColumns = TerminalText.MeasureColumns(primary);
-        var auxiliaryColumns = TerminalText.MeasureColumns(auxiliary);
-        var separatorColumns = TerminalText.MeasureColumns(separator);
+        var primaryColumns = TerminalText.MeasureColumns(primary, widthMode);
+        var auxiliaryColumns = TerminalText.MeasureColumns(auxiliary, widthMode);
+        var separatorColumns = TerminalText.MeasureColumns(separator, widthMode);
         if (primaryColumns + separatorColumns + auxiliaryColumns <= width)
         {
             return CreateLayout(primary + separator + auxiliary, primary.Length);
@@ -63,19 +64,19 @@ internal static class BufferHeaderComposer
         var auxiliaryWidth = Math.Min(auxiliaryColumns, Math.Max(itemMinimum, width / 3));
         auxiliaryWidth = Math.Min(auxiliaryWidth, Math.Max(0, width - separatorColumns - 8));
 
-        var (visibleAuxiliary, _) = Clip(auxiliary, auxiliaryWidth);
+        var (visibleAuxiliary, _) = Clip(auxiliary, auxiliaryWidth, widthMode);
         if (visibleAuxiliary.Length == 0)
         {
             return PrimaryOnly();
         }
 
         var primaryWidth = width - separatorColumns - auxiliaryWidth;
-        var (visiblePrimary, primaryLength) = Clip(primary, primaryWidth);
+        var (visiblePrimary, primaryLength) = Clip(primary, primaryWidth, widthMode);
         return CreateLayout(visiblePrimary + separator + visibleAuxiliary, primaryLength);
 
         BufferHeaderLayout? PrimaryOnly()
         {
-            var clipped = Clip(primary, width);
+            var clipped = Clip(primary, width, widthMode);
             return CreateLayout(clipped.Text, clipped.SourceLength);
         }
 
@@ -86,7 +87,7 @@ internal static class BufferHeaderComposer
             var formatted = primaryLength > 0 ? model.FormattedPrimary : null;
             return new BufferHeaderLayout(
                 text,
-                Math.Max(0, width - TerminalText.MeasureColumns(text)),
+                Math.Max(0, width - TerminalText.MeasureColumns(text, widthMode)),
                 formatted,
                 primaryOffset,
                 formatted is null ? 0 : primaryLength);
@@ -97,13 +98,14 @@ internal static class BufferHeaderComposer
         List<BufferHeaderItem> items,
         int width,
         bool hasPrimary,
-        string separator)
+        string separator,
+        TerminalWidthMode widthMode)
     {
         while (items.Count > 1)
         {
             var joined = string.Join(separator, items.Select(item => item.Text));
             var reserved = hasPrimary ? Math.Max(8, width / 3) : 0;
-            if (TerminalText.MeasureColumns(joined) + reserved <= width)
+            if (TerminalText.MeasureColumns(joined, widthMode) + reserved <= width)
             {
                 return joined;
             }
@@ -112,17 +114,17 @@ internal static class BufferHeaderComposer
         return items.Count == 0 ? string.Empty : items[0].Text;
     }
 
-    private static (string Text, int SourceLength) Clip(string text, int width)
+    private static (string Text, int SourceLength) Clip(string text, int width, TerminalWidthMode widthMode)
     {
         if (width <= 0) return (string.Empty, 0);
 
-        var fit = TerminalText.FitPrefix(text, width);
+        var fit = TerminalText.FitPrefix(text, width, widthMode);
         if (fit.Length == text.Length || width <= 3)
         {
             return (text[..fit.Length], fit.Length);
         }
 
-        fit = TerminalText.FitPrefix(text, width - 3);
+        fit = TerminalText.FitPrefix(text, width - 3, widthMode);
         return (text[..fit.Length] + "...", fit.Length);
     }
 }

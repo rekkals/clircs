@@ -1,7 +1,14 @@
 using System.Globalization;
+using System.Text;
 using Wcwidth;
 
 namespace Clircs.ConsoleClient;
+
+internal enum TerminalWidthMode
+{
+    Graphemes,
+    ClassicConsole
+}
 
 internal static class TerminalText
 {
@@ -30,28 +37,33 @@ internal static class TerminalText
         return offset <= start ? start : end;
     }
 
-    public static int MeasureColumns(ReadOnlySpan<char> text)
+    public static int MeasureColumns(
+        ReadOnlySpan<char> text,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         var columns = 0;
         while (!text.IsEmpty)
         {
             var length = StringInfo.GetNextTextElementLength(text);
-            columns += MeasureGrapheme(text[..length]);
+            columns += MeasureGrapheme(text[..length], widthMode);
             text = text[length..];
         }
 
         return columns;
     }
 
-    public static (int Length, int Columns) FitPrefix(ReadOnlySpan<char> text, int maximumColumns)
+    public static (int Length, int Columns) FitPrefix(
+        ReadOnlySpan<char> text,
+        int maximumColumns,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         var length = 0;
         var columns = 0;
-
         while (length < text.Length)
         {
             var graphemeLength = StringInfo.GetNextTextElementLength(text[length..]);
-            var graphemeColumns = MeasureGrapheme(text.Slice(length, graphemeLength));
+            var graphemeColumns = MeasureGrapheme(
+                text.Slice(length, graphemeLength), widthMode);
             if (columns + graphemeColumns > maximumColumns)
             {
                 break;
@@ -64,8 +76,15 @@ internal static class TerminalText
         return (length, columns);
     }
 
-    public static int MeasureGrapheme(ReadOnlySpan<char> grapheme)
+    public static int MeasureGrapheme(
+        ReadOnlySpan<char> grapheme,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
+        if (widthMode == TerminalWidthMode.ClassicConsole)
+        {
+            return MeasureClassicGrapheme(grapheme);
+        }
+
         var columns = 0;
         foreach (var rune in grapheme.EnumerateRunes())
         {
@@ -80,6 +99,21 @@ internal static class TerminalText
             if (columns >= 2)
             {
                 return 2;
+            }
+        }
+
+        return columns;
+    }
+
+    private static int MeasureClassicGrapheme(ReadOnlySpan<char> grapheme)
+    {
+        var columns = 0;
+        foreach (var rune in grapheme.EnumerateRunes())
+        {
+            if (!Rune.IsControl(rune))
+            {
+                // Classic Console Host advances for combining marks and joiners.
+                columns += Math.Max(1, UnicodeCalculator.GetWidth(rune));
             }
         }
 

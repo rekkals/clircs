@@ -1744,6 +1744,12 @@ internal static class ThemeTests
         Assert.Equal(
             "\u001b[30;46m" + "offline".PadRight(59) + "\u001b[0m",
             row);
+
+        var classicStatus = new StatusBarModel(["e\u0301👩‍💻界"], []);
+        Assert.Equal(
+            "\u001b[30;46me\u0301👩‍💻…\u001b[0m",
+            ConsolePresenter.FormatStatusBarRow(
+                classicStatus, theme, 9, TerminalWidthMode.ClassicConsole));
     }
 
     private static void TopicBarRowsFillUsableWidth()
@@ -1795,6 +1801,14 @@ internal static class ThemeTests
         Assert.Equal(
             "\u001b[91;46m\u001b[4m界e\u0301 \u001b[0m\u001b[30;46m... \u001b[0m",
             ConsolePresenter.FormatTopicBarRow(narrow, theme));
+
+        var classic = BufferHeaderComposer.Compose(
+            unicodeModel, 32, widthMode: TerminalWidthMode.ClassicConsole)!;
+        Assert.Equal(
+            "\u001b[91;46m\u001b[4m界e\u0301 👩‍💻 " +
+            "\u001b]8;;" + url + "\u001b\\https://example.te\u001b]8;;\u001b\\" +
+            "\u001b[0m\u001b[30;46m...\u001b[0m",
+            ConsolePresenter.FormatTopicBarRow(classic, theme));
     }
 
     private static void LinksDefaultsToStatus()
@@ -2276,6 +2290,24 @@ internal static class ThemeTests
         var drawn = CaptureRows(() => presenter.EventRows(
             page.Item, bufferName, page.SkipRows, page.TakeRows, width));
         Assert.Equal(full[1], drawn.Single());
+
+        const int classicWidth = 32;
+        Assert.Equal(1, presenter.MeasureEventRows(notice, bufferName, classicWidth));
+
+        typeof(ConsolePresenter)
+            .GetProperty("WidthMode", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(presenter, TerminalWidthMode.ClassicConsole);
+
+        var classicRows = CaptureRows(() => presenter.EventRows(
+            notice, bufferName, 0, int.MaxValue, classicWidth));
+        Assert.Equal(2, classicRows.Length);
+        Assert.True(classicRows[0].EndsWith("[#界] -nick- ab👩‍💻", StringComparison.Ordinal));
+        Assert.Equal("界e\u0301", classicRows[1]);
+        Assert.Equal(2, presenter.MeasureEventRows(notice, bufferName, classicWidth));
+
+        var classicPage = CaptureRows(() => presenter.EventRows(
+            notice, bufferName, 1, 1, classicWidth));
+        Assert.Equal(classicRows[1], classicPage.Single());
     }
 
     private static void ViewportPagingPreservesExactPresentationRows()
@@ -2371,6 +2403,18 @@ internal static class ThemeTests
                     Assert.True(originalRows.Any(row => row.EndsWith("界  👩‍💻…   ", StringComparison.Ordinal)));
                     Assert.Equal(new string('界', 14), originalRows[^3]);
                     Assert.Equal("界", originalRows[^2]);
+                    var classicPresenter = new ConsolePresenter();
+                    typeof(ConsolePresenter)
+                        .GetProperty("WidthMode", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .SetValue(classicPresenter, TerminalWidthMode.ClassicConsole);
+
+                    var classicRows = CaptureRows(() => classicPresenter.EventRows(
+                        sessionEvent, "status", 0, int.MaxValue, width));
+                    Assert.True(classicRows.Any(row =>
+                        row.EndsWith("界  …     ", StringComparison.Ordinal)));
+                    Assert.Equal(
+                        classicRows.Length,
+                        classicPresenter.MeasureEventRows(sessionEvent, "status", width));
                 }
             }
 
@@ -2669,6 +2713,17 @@ internal static class ThemeTests
         Assert.Equal("界", scrolled.Text);
         Assert.Equal(5, scrolled.CursorColumn);
         Assert.Equal(1, scrolled.PaddingColumns);
+
+        var classicFit = InputLineLayouter.Calculate(
+            prompt, input, accented.Length + emoji.Length, width: 11,
+            previousViewStart: 0, widthMode: TerminalWidthMode.ClassicConsole);
+        Assert.Equal(new InputLineLayout(prompt, accented + emoji, 0, 10, 0), classicFit);
+
+        var classicScrolled = InputLineLayouter.Calculate(
+            prompt, input, input.Length, width: 11,
+            previousViewStart: classicFit.ViewStart, widthMode: TerminalWidthMode.ClassicConsole);
+        Assert.Equal(
+            new InputLineLayout(prompt, emoji + "界", accented.Length, 10, 0), classicScrolled);
     }
 
     private static void UnicodeInputKeysPreserveGraphemes()

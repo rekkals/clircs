@@ -6,23 +6,28 @@ internal sealed record WrappedTerminalLine(string Leading, string Text, int Text
 
 internal static class TerminalWordWrapper
 {
-    public static IReadOnlyList<WrappedTerminalLine> Wrap(string leading, string text, int width)
-        => Wrap(leading, string.Empty, text, width);
+    public static IReadOnlyList<WrappedTerminalLine> Wrap(
+        string leading,
+        string text,
+        int width,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
+        => Wrap(leading, string.Empty, text, width, widthMode);
 
     public static IReadOnlyList<WrappedTerminalLine> Wrap(
         string leading,
         string continuationLeading,
         string text,
-        int width)
+        int width,
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
     {
         leading ??= string.Empty;
         continuationLeading ??= string.Empty;
         text ??= string.Empty;
 
         var lineWidth = Math.Max(2, width - 1);
-        var firstAvailable = Math.Max(1, lineWidth - TerminalText.MeasureColumns(leading));
+        var firstAvailable = Math.Max(1, lineWidth - TerminalText.MeasureColumns(leading, widthMode));
         var continuationAvailable =
-            Math.Max(1, lineWidth - TerminalText.MeasureColumns(continuationLeading));
+            Math.Max(1, lineWidth - TerminalText.MeasureColumns(continuationLeading, widthMode));
         var lines = new List<WrappedTerminalLine>();
         IReadOnlyList<TerminalHyperlinkSpan>? links = null;
 
@@ -39,7 +44,7 @@ internal static class TerminalWordWrapper
                 var lineLeading = first ? leading : continuationLeading;
                 var available = first ? firstAvailable : continuationAvailable;
                 var remaining = text.AsSpan(start, logicalEnd - start);
-                var (fittedLength, trimmedLength, wordBreak, wordLength) = FitRow(remaining, available);
+                var (fittedLength, trimmedLength, wordBreak, wordLength) = FitRow(remaining, available, widthMode);
 
                 if (fittedLength == remaining.Length)
                 {
@@ -89,7 +94,8 @@ internal static class TerminalWordWrapper
 
     private static (int FittedLength, int TrimmedLength, int WordBreak, int WordLength) FitRow(
         ReadOnlySpan<char> text,
-        int available)
+        int available,
+        TerminalWidthMode widthMode)
     {
         var length = 0;
         var columns = 0;
@@ -101,7 +107,7 @@ internal static class TerminalWordWrapper
         {
             var graphemeLength = StringInfo.GetNextTextElementLength(text[length..]);
             var grapheme = text.Slice(length, graphemeLength);
-            var graphemeColumns = grapheme[0] == '\t' ? 1 : TerminalText.MeasureGrapheme(grapheme);
+            var graphemeColumns = grapheme[0] == '\t' ? 1 : TerminalText.MeasureGrapheme(grapheme, widthMode);
             if (columns + graphemeColumns > available) break;
 
             if (grapheme.Length == 1 && grapheme[0] == ' ')
