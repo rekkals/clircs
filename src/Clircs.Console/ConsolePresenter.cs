@@ -839,7 +839,11 @@ internal sealed class ConsolePresenter
         {
             if (_chromeVisible) ClearInputUnsafe();
             ApplyChromeUnsafe(chrome, width);
-            if (HasInteractiveConsole) Console.Clear();
+            if (HasInteractiveConsole)
+            {
+                Console.Clear();
+                _topicBarWasVisible = false;
+            }
             if (HasInteractiveConsole && outputRows > 0)
             {
                 var contentTop = Console.WindowTop + (_topicBar is null ? 0 : 1);
