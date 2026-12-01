@@ -834,7 +834,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         await _connection.DisposeAsync().ConfigureAwait(false);
     }
 
-    private async ValueTask OnMessageReceivedAsync(IrcMessage message)
+    private ValueTask OnMessageReceivedAsync(IrcMessage message)
     {
         var receivedAt = DateTimeOffset.Now;
         if (message.Command == "PONG")
@@ -882,10 +882,10 @@ public sealed class IrcNetworkSession : IAsyncDisposable
 
         if (_echoTracker.TryConsume(message, _processor.CurrentNickname, State.CaseMapping))
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
-        await RespondToCtcpAsync(message).ConfigureAwait(false);
+        RespondToCtcp(message);
         var registrationNicknameFailure =
             _connection.State == IrcConnectionState.Registering &&
             message.Command is "433" or "437";
@@ -1015,9 +1015,9 @@ public sealed class IrcNetworkSession : IAsyncDisposable
                 _channelsToRestore[channel] = key;
                 if (!channel.StartsWith('+'))
                 {
-                    await HandleAutomaticSendAsync(
+                    _ = ObserveAutomaticSendAsync(
                         SendModeQueryAsync(channel, Guid.NewGuid(), automatic: true),
-                        $"automatic MODE query for {channel}").ConfigureAwait(false);
+                        $"automatic MODE query for {channel}");
                 }
             }
         }
@@ -1053,6 +1053,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         }
 
         StateChanged?.Invoke(this);
+        return ValueTask.CompletedTask;
     }
 
     private void ObserveNicknameResult(IrcMessage message, string previousNickname)
@@ -1098,7 +1099,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         }
     }
 
-    private async ValueTask RespondToCtcpAsync(IrcMessage message)
+    private void RespondToCtcp(IrcMessage message)
     {
         if (message.Command != "PRIVMSG" || message.Parameters.Count < 2)
         {
@@ -1165,20 +1166,9 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             }
             return;
         }
-        await HandleAutomaticSendAsync(
+        _ = ObserveAutomaticSendAsync(
             SendAsync("NOTICE", [sender, $"\u0001{reply}\u0001"], IrcOutboundPriority.Control),
-            $"automatic CTCP reply to {sender}").ConfigureAwait(false);
-    }
-
-    private ValueTask HandleAutomaticSendAsync(ValueTask send, string description)
-    {
-        if (!_connection.FloodControlEnabled)
-        {
-            return send;
-        }
-
-        _ = ObserveAutomaticSendAsync(send, description);
-        return ValueTask.CompletedTask;
+            $"automatic CTCP reply to {sender}");
     }
 
     private async Task ObserveAutomaticSendAsync(ValueTask send, string description)

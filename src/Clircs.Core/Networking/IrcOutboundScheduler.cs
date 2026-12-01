@@ -209,24 +209,11 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
         {
             while (true)
             {
-                var (item, floodControlEnabled) = await TakeNextAsync().ConfigureAwait(false);
+                var item = await TakeNextAsync().ConfigureAwait(false);
 
                 var writeStarted = false;
                 try
                 {
-                    item.BeforeSendCancellation.ThrowIfCancellationRequested();
-                    if (!floodControlEnabled && item.Priority is not (IrcOutboundPriority.Critical or IrcOutboundPriority.Interactive))
-                    {
-                        using var budgetCancellation = item.BeforeSendCancellation.CanBeCanceled
-                            ? CancellationTokenSource.CreateLinkedTokenSource(
-                                _stopping.Token, item.BeforeSendCancellation)
-                            : null;
-
-                        await WaitForSendBudgetAsync(
-                            item.Bytes.Length,
-                            budgetCancellation?.Token ?? _stopping.Token).ConfigureAwait(false);
-                    }
-
                     item.BeforeSendCancellation.ThrowIfCancellationRequested();
 
                     // Once writing starts, finish the line even if its request is canceled.
@@ -271,7 +258,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
         }
     }
 
-    private async ValueTask<(OutboundItem Item, bool FloodControlEnabled)> TakeNextAsync()
+    private async ValueTask<OutboundItem> TakeNextAsync()
     {
         var stopping = _stopping.Token;
 
@@ -321,7 +308,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
                         queue.AddRange(remaining);
                     }
 
-                    return (item, floodControlEnabled);
+                    return item;
                 }
             }
 
@@ -381,22 +368,6 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
 
     private TimeSpan BudgetDelay(int cost) =>
         TimeSpan.FromTicks((long)Math.Ceiling((cost - _availableTokens) * _tokenInterval.Ticks));
-
-    private async Task WaitForSendBudgetAsync(int byteCount, CancellationToken cancellationToken)
-    {
-        var cost = SendCost(byteCount);
-        while (true)
-        {
-            RefillTokens();
-            if (_availableTokens >= cost)
-            {
-                _availableTokens -= cost;
-                return;
-            }
-
-            await Task.Delay(BudgetDelay(cost), cancellationToken).ConfigureAwait(false);
-        }
-    }
 
     private void RefillTokens()
     {

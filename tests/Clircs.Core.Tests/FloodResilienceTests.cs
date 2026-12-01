@@ -13,7 +13,7 @@ internal static class FloodResilienceTests
     public static void Register(TestSuite suite)
     {
         suite.Add("automated IRC output is paced after a small burst", OutboundTrafficIsPacedAsync);
-        suite.Add("interactive IRC output is not paced", InteractiveOutputIsNotPacedAsync);
+        suite.Add("turning floodcontrol off releases queued IRC output", TurningFloodControlOffReleasesQueuedOutputAsync);
         suite.Add("IRC output queue rejects excess pending work", OutboundQueueIsBoundedAsync);
         suite.Add("canceled queued IRC output is discarded without interrupting an active write", CanceledQueuedOutputIsNotSentAsync);
         suite.Add("WHO replies follow outbound write order", WhoRepliesFollowWriteOrderAsync);
@@ -31,7 +31,8 @@ internal static class FloodResilienceTests
         await using var scheduler = new IrcOutboundScheduler(
             transport,
             burstTokens: 2,
-            tokenInterval: TimeSpan.FromMilliseconds(80));
+            tokenInterval: TimeSpan.FromMilliseconds(80),
+            floodControlEnabled: () => true);
         await scheduler.EnqueueAsync("one\r\n"u8.ToArray(), IrcOutboundPriority.Automation, CancellationToken.None);
         await scheduler.EnqueueAsync("two\r\n"u8.ToArray(), IrcOutboundPriority.Automation, CancellationToken.None);
         var stopwatch = Stopwatch.StartNew();
@@ -39,17 +40,25 @@ internal static class FloodResilienceTests
         Assert.True(stopwatch.Elapsed >= TimeSpan.FromMilliseconds(55), "The post-burst IRC line was not paced.");
     }
 
-    private static async ValueTask InteractiveOutputIsNotPacedAsync()
+    private static async ValueTask TurningFloodControlOffReleasesQueuedOutputAsync()
     {
         var transport = new RecordingTransport();
+        var floodControlEnabled = true;
         await using var scheduler = new IrcOutboundScheduler(
             transport,
             burstTokens: 1,
-            tokenInterval: TimeSpan.FromSeconds(10));
+            tokenInterval: TimeSpan.FromSeconds(10),
+            floodControlEnabled: () => Volatile.Read(ref floodControlEnabled));
 
         await scheduler.EnqueueAsync("automated\r\n"u8.ToArray(), IrcOutboundPriority.Automation, CancellationToken.None);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var pending = scheduler.Enqueue(
+            "automated after burst\r\n"u8.ToArray(), IrcOutboundPriority.Automation, timeout.Token);
+        Volatile.Write(ref floodControlEnabled, false);
+        scheduler.FloodControlChanged();
+
+        await pending.WaitAsync(timeout.Token);
         await scheduler.EnqueueAsync("interactive\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, timeout.Token);
     }
 

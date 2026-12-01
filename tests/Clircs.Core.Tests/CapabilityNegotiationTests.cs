@@ -20,6 +20,7 @@ internal static class CapabilityNegotiationTests
         suite.Add("CAP NEW waits for an outstanding capability request", NewWaitsForOutstandingRequestAsync);
         suite.Add("CAP NAK discards partial ACK and later stray ACK", NakDiscardsPartialAckAsync);
         suite.Add("CAP NAK listing one capability rejects the entire request", NakSubsetRejectsWholeRequestAsync);
+        suite.Add("incoming chat continues while an automatic MODE write is pending", IncomingChatDoesNotWaitForAutomaticModeAsync);
         suite.Add("servers without CAP support complete ordinary registration", UnsupportedCapabilityNegotiationIsNonfatalAsync);
         suite.Add("CAP NEW can enable supported capabilities after registration", NewCapabilitiesAreRequestedAsync);
         suite.Add("server-time timestamps require capability acknowledgement", NegotiatedServerTimeControlsTimestampsAsync);
@@ -263,6 +264,39 @@ internal static class CapabilityNegotiationTests
         await connecting;
 
         Assert.Equal(IrcConnectionState.Online, session.ConnectionState);
+        await DisconnectAsync(session, transport, timeout.Token);
+    }
+
+    private static async ValueTask IncomingChatDoesNotWaitForAutomaticModeAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var releaseMode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new ScriptedTransport((line, token) => line == "MODE #test"
+            ? releaseMode.Task.WaitAsync(token)
+            : Task.CompletedTask);
+        await using var session = Session(transport);
+        session.SetFloodControlEnabled(false);
+        var connecting = session.ConnectAsync(timeout.Token).AsTask();
+
+        await AssertRegistrationStartAsync(transport, timeout.Token);
+        transport.Receive(":server 421 TestNick CAP :Unknown command");
+        transport.Receive(":server 001 TestNick :Welcome");
+        await connecting;
+
+        try
+        {
+            transport.Receive(":TestNick!test@example JOIN #test");
+            Assert.Equal("MODE #test", await transport.NextSentAsync(timeout.Token));
+
+            var received = NextMessageAsync(session, "history while MODE waits", timeout.Token);
+            transport.Receive(":Other!user@example PRIVMSG #test :history while MODE waits");
+            await received;
+        }
+        finally
+        {
+            releaseMode.TrySetResult();
+        }
+
         await DisconnectAsync(session, transport, timeout.Token);
     }
 
@@ -854,7 +888,8 @@ internal static class CapabilityNegotiationTests
         }
     }
 
-    private sealed class ScriptedTransport : IIrcTransport
+    private sealed class ScriptedTransport(
+        Func<string, CancellationToken, Task>? waitForWrite = null) : IIrcTransport
     {
         private readonly Channel<byte[]> _received = Channel.CreateUnbounded<byte[]>();
         private readonly Channel<string> _sent = Channel.CreateUnbounded<string>();
@@ -876,16 +911,20 @@ internal static class CapabilityNegotiationTests
             return bytes.Length;
         }
 
-        public ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
+        public async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
         {
             var line = Encoding.UTF8.GetString(bytes.Span).TrimEnd('\r', '\n');
             if (line.StartsWith("PING clircs-lag-", StringComparison.Ordinal))
             {
                 Receive($"PONG {line[5..]}");
-                return ValueTask.CompletedTask;
+                return;
             }
 
-            return _sent.Writer.WriteAsync(line, cancellationToken);
+            await _sent.Writer.WriteAsync(line, cancellationToken);
+            if (waitForWrite is not null)
+            {
+                await waitForWrite(line, cancellationToken);
+            }
         }
 
         public ValueTask CloseAsync(CancellationToken cancellationToken)
