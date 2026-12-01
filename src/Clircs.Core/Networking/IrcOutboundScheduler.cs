@@ -15,6 +15,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
     private readonly List<OutboundItem>[] _queues;
     private readonly object _lifecycleGate = new();
     private readonly SemaphoreSlim _available = new(0, 1);
+    private TaskCompletionSource? _queueSpaceChanged;
     private readonly CancellationTokenSource _stopping = new();
     private readonly Task _writerTask;
     private readonly int _queueLimit;
@@ -79,43 +80,91 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
     {
         if (cancelBeforeSend) cancellationToken.ThrowIfCancellationRequested();
 
+        lock (_lifecycleGate)
+        {
+            return TryEnqueueUnsafe(
+                bytes,
+                priority,
+                cancelBeforeSend ? cancellationToken : default,
+                beforeWrite,
+                afterWrite,
+                chatBufferId)
+                ?? throw new InvalidOperationException(
+                    priority == IrcOutboundPriority.Critical
+                        ? "The critical send queue is full"
+                        : "The IRC send queue is full, so excess output was not sent");
+        }
+    }
+
+    internal async Task EnqueueChatWhenSpaceAvailableAsync(
+        ReadOnlyMemory<byte> bytes,
+        BufferId bufferId,
+        CancellationToken cancellationToken,
+        Action beforeWrite,
+        Action afterWrite)
+    {
+        Task completion;
+        while (true)
+        {
+            Task waitForSpace;
+            lock (_lifecycleGate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (TryEnqueueUnsafe(
+                    bytes,
+                    IrcOutboundPriority.Interactive,
+                    cancellationToken,
+                    beforeWrite,
+                    afterWrite,
+                    bufferId) is { } queued)
+                {
+                    completion = queued;
+                    break;
+                }
+
+                _queueSpaceChanged ??= new TaskCompletionSource(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                waitForSpace = _queueSpaceChanged.Task;
+            }
+
+            await waitForSpace.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await completion.ConfigureAwait(false);
+    }
+
+    // Call while holding _lifecycleGate.
+    private Task? TryEnqueueUnsafe(
+        ReadOnlyMemory<byte> bytes,
+        IrcOutboundPriority priority,
+        CancellationToken beforeSendCancellation,
+        Action? beforeWrite,
+        Action? afterWrite,
+        BufferId? chatBufferId)
+    {
+        if (!_accepting)
+        {
+            throw new InvalidOperationException("The outbound scheduler is stopped.");
+        }
+
+        var queue = _queues[(int)priority];
+        var full = priority == IrcOutboundPriority.Critical
+            ? queue.Count >= _criticalQueueLimit
+            : _queues.Sum(candidate => candidate.Count) -
+                _queues[(int)IrcOutboundPriority.Critical].Count >= _queueLimit;
+        if (full) return null;
+
         var item = new OutboundItem(bytes.ToArray())
         {
             Priority = priority,
-            BeforeSendCancellation = cancelBeforeSend ? cancellationToken : default,
+            BeforeSendCancellation = beforeSendCancellation,
             BeforeWrite = beforeWrite,
             AfterWrite = afterWrite,
             ChatBufferId = chatBufferId
         };
-        lock (_lifecycleGate)
-        {
-            if (!_accepting)
-            {
-                throw new InvalidOperationException("The IRC outbound scheduler is stopped.");
-            }
 
-            var queue = _queues[(int)priority];
-            if (priority == IrcOutboundPriority.Critical)
-            {
-                if (queue.Count >= _criticalQueueLimit)
-                {
-                    throw new InvalidOperationException("The critical IRC send queue is full");
-                }
-            }
-            else
-            {
-                var pending = _queues.Sum(candidate => candidate.Count) -
-                    _queues[(int)IrcOutboundPriority.Critical].Count;
-                if (pending >= _queueLimit)
-                {
-                    throw new InvalidOperationException("The IRC send queue is full; excess output was not sent");
-                }
-            }
-
-            queue.Add(item);
-            WakeWriter();
-        }
-
+        queue.Add(item);
+        WakeWriter();
         return item.Completion.Task;
     }
 
@@ -145,6 +194,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
 
             if (canceled)
             {
+                SignalQueueSpaceChangedUnsafe();
                 WakeWriter();
             }
 
@@ -172,11 +222,20 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
         }
     }
 
+    // Also call while holding _lifecycleGate.
+    private void SignalQueueSpaceChangedUnsafe()
+    {
+        var signal = _queueSpaceChanged;
+        _queueSpaceChanged = null;
+        signal?.TrySetResult();
+    }
+
     internal void StopWriting()
     {
         lock (_lifecycleGate)
         {
             _accepting = false;
+            SignalQueueSpaceChangedUnsafe();
         }
 
         _stopping.Cancel();
@@ -300,6 +359,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
                     }
 
                     queue.RemoveAt(index);
+                    SignalQueueSpaceChangedUnsafe();
                     if (floodControlEnabled && destination.HasValue && !canceled)
                     {
                         _lastChatBufferId = destination;
@@ -360,6 +420,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
 
                 queue.Clear();
             }
+            SignalQueueSpaceChangedUnsafe();
         }
     }
 

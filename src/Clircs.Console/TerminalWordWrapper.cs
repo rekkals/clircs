@@ -18,7 +18,8 @@ internal static class TerminalWordWrapper
         string continuationLeading,
         string text,
         int width,
-        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes)
+        TerminalWidthMode widthMode = TerminalWidthMode.Graphemes,
+        bool preserveWhitespace = false)
     {
         leading ??= string.Empty;
         continuationLeading ??= string.Empty;
@@ -67,17 +68,17 @@ internal static class TerminalWordWrapper
                 }
 
                 var next = start + fittedLength;
-                var textLength = trimmedLength;
+                var textLength = preserveWhitespace ? fittedLength : trimmedLength;
                 if (wordBreak > 0 &&
                     !(links ??= TerminalHyperlinkDetector.Find(text)).Any(
                         link => link.Start < next && link.Start + link.Length > next))
                 {
-                    next = start + wordBreak;
-                    textLength = wordLength;
+                    textLength = preserveWhitespace ? wordBreak + 1 : wordLength;
+                    next = start + (preserveWhitespace ? textLength : wordBreak);
                 }
 
                 lines.Add(new WrappedTerminalLine(lineLeading, text.Substring(start, textLength), start));
-                start = SkipWrapWhitespace(text, next, logicalEnd);
+                start = preserveWhitespace ? next : SkipWrapWhitespace(text, next, logicalEnd);
             } while (start < logicalEnd);
 
             if (logicalEnd == text.Length) break;

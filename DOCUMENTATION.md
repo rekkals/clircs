@@ -245,6 +245,10 @@ The usual commands: `/join /part /cycle /msg /query /notice /me /nick /away /bac
 
 `/uptime` displays how long clircs has been running, and you can share it in a conversation with `/uptime say`.
 
+`/read <file>` reads from and displays a UTF-8 text file in the current window. Add `--say` to send it to the current channel or query. Use `--lines 10` or `--lines 10-20` to select a line or inclusive range, and `--delay 250` to pace output by 250 milliseconds. Quote paths containing spaces.
+
+`/stop` cancels the active read and clears queued reads and chat in the current window.
+
 Service shortcuts are available as `/nickserv`, `/chanserv`, `/memoserv`, `/operserv`, `/hostserv`, `/botserv`, and `/limitserv`. They send the remaining command text to the named service without opening a query.
 
 Recognized `/*serv` commands that require a password prompt do so without echoing it. Ordinary `/msg` remains an ordinary message and is not inspected for secrets, so be smart about using it when communicating with the *Servs.

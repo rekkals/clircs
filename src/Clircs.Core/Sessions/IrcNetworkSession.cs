@@ -77,6 +77,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
     public event Action<IrcNetworkSession>? SynchronizationCompleted;
 
     public event Action<IrcNetworkSession, SessionDisconnectInfo>? Disconnected;
+    public event Action<BufferId>? ChannelLeaving;
 
     public event Action<IrcNetworkSession>? ServerFeaturesUpdated;
 
@@ -470,65 +471,103 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             IrcLineFramer.MaximumPayloadBytes);
     }
 
+    public CancellationToken? CaptureOnlineConnectionToken() =>
+        _connection.CaptureOnlineConnectionToken();
+
     public void QueueChatMessage(
         BufferState buffer,
         string text,
         CancellationToken cancellationToken = default,
         bool action = false)
     {
-        var target = buffer.Name;
         var segments = IrcTextSegmenter.Split(
             text,
-            MaximumRelayTextBytes("PRIVMSG", target, contentFramingBytes: action ? 9 : 0));
+            MaximumRelayTextBytes("PRIVMSG", buffer.Name, contentFramingBytes: action ? 9 : 0));
 
         foreach (var segment in segments)
         {
-            var wireText = action ? $"\u0001ACTION {segment}\u0001" : segment;
-            Guid? pendingEcho = null;
-            var write = _connection.QueueChatLine(
-                buffer.Id,
-                target,
-                wireText,
-                cancellationToken,
-                beforeWrite: () =>
-                {
-                    if (_connection.IsCapabilityEnabled("echo-message"))
-                    {
-                        pendingEcho = _echoTracker.Track("PRIVMSG", target, wireText);
-                    }
-                },
-                afterWrite: () =>
-                {
-                    if (action)
-                    {
-                        RaiseActionEcho(buffer, segment);
-                    }
-                    else
-                    {
-                        RaiseMessageEcho(buffer, target, segment);
-                    }
-                });
+            _ = QueueChatSegment(buffer, segment, action, cancellationToken);
+        }
+    }
 
-            _ = ObserveWriteAsync();
+    public async Task SendChatPlaybackLineAsync(
+        BufferState buffer,
+        string text,
+        int delayMilliseconds,
+        bool delayBeforeFirst,
+        CancellationToken playbackConnection,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
-            async Task ObserveWriteAsync()
+        var filtered = IrcTextSegmenter.FilterPlaybackText(text);
+        var segments = IrcTextSegmenter.Split(
+            filtered.Length == 0 ? " " : filtered,
+            MaximumRelayTextBytes("PRIVMSG", buffer.Name));
+
+        foreach (var segment in segments)
+        {
+            if (delayBeforeFirst && delayMilliseconds > 0)
             {
-                try
-                {
-                    await write.ConfigureAwait(false);
-                }
-                catch (Exception exception)
-                {
-                    if (pendingEcho is { } echoId)
-                    {
-                        _echoTracker.Cancel(echoId);
-                    }
+                await Task.Delay(delayMilliseconds, cancellationToken).ConfigureAwait(false);
+            }
 
-                    if (exception is not OperationCanceledException)
-                    {
-                        Raise(State.StatusBuffer, SessionEventKind.Error,
-                            $"Could not send queued chat to {target}: {exception.Message}");
-                    }
+            await QueueChatSegment(
+                buffer, segment, false, cancellationToken, playbackConnection).ConfigureAwait(false);
+            delayBeforeFirst = true;
+        }
+    }
+
+    private Task QueueChatSegment(
+        BufferState buffer,
+        string segment,
+        bool action,
+        CancellationToken cancellationToken,
+        CancellationToken? playbackConnection = null)
+    {
+        var target = buffer.Name;
+        var wireText = action ? $"\u0001ACTION {segment}\u0001" : segment;
+        Guid? pendingEcho = null;
+        var write = _connection.QueueChatLine(
+            buffer.Id,
+            target,
+            wireText,
+            cancellationToken,
+            beforeWrite: () =>
+            {
+                if (_connection.IsCapabilityEnabled("echo-message"))
+                {
+                    pendingEcho = _echoTracker.Track("PRIVMSG", target, wireText);
+                }
+            },
+            afterWrite: () =>
+            {
+                if (action) RaiseActionEcho(buffer, segment);
+                else RaiseMessageEcho(buffer, target, segment);
+            },
+            playbackConnection: playbackConnection);
+
+        return ObserveWriteAsync();
+
+        async Task ObserveWriteAsync()
+        {
+            try
+            {
+                await write.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                if (pendingEcho is { } echoId)
+                {
+                    _echoTracker.Cancel(echoId);
+                }
+
+                if (playbackConnection.HasValue) throw;
+
+                if (exception is not OperationCanceledException)
+                {
+                    Raise(State.StatusBuffer, SessionEventKind.Error,
+                        $"Could not send queued chat to {target}: {exception.Message}");
                 }
             }
         }
@@ -544,6 +583,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             if (State.TryGetBuffer(channel, out var buffer) &&
                 buffer is { Kind: BufferKind.Channel })
             {
+                ChannelLeaving?.Invoke(buffer.Id);
                 CancelQueuedChat(buffer.Id);
             }
         }

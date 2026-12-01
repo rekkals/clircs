@@ -6,6 +6,40 @@ namespace Clircs.Sessions;
 
 internal static class IrcTextSegmenter
 {
+    internal static string FilterPlaybackText(string text)
+    {
+        var filtered = new StringBuilder(text.Length);
+        var colorEnd = -1;
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+            var tokenLength = FormattingTokenLength(text, index);
+            if (tokenLength > 0)
+            {
+                filtered.Append(text, index, tokenLength);
+                colorEnd = character == '\u0003' ? index + tokenLength : -1;
+                index += tokenLength - 1;
+                continue;
+            }
+
+            if (char.IsControl(character) || TerminalTextSanitizer.IsBidirectionalControl(character))
+            {
+                continue;
+            }
+
+            if (colorEnd >= 0 &&
+                (character == ',' || (index > colorEnd && char.IsAsciiDigit(character))))
+            {
+                filtered.Append("\u0002\u0002");
+            }
+
+            filtered.Append(character);
+            colorEnd = -1;
+        }
+
+        return filtered.ToString();
+    }
+
     internal static IReadOnlyList<string> Split(
         string text,
         int maximumBytes)

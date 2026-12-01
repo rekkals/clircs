@@ -27,4 +27,5 @@ ProtectionTests.Register(suite);
 FloodResilienceTests.Register(suite);
 AwayMessageStoreTests.Register(suite);
 WindowSynchronizationTests.Register(suite);
+ReadFileTests.Register(suite);
 return await suite.RunAsync();

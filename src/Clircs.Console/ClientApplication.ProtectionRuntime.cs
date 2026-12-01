@@ -199,6 +199,7 @@ internal sealed partial class ClientApplication
 
             if (removeEmptyQuery)
             {
+                CancelWindowReads(ignoredBuffer.Id);
                 _presenter.ForgetInputHistory(ignoredBuffer.Id);
             }
         }

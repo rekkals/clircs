@@ -1938,6 +1938,7 @@ internal sealed partial class ClientApplication
             _scriptWindows.Remove(buffer.Id);
         }
 
+        CancelWindowReads(buffer.Id);
         _presenter.ForgetInputHistory(buffer.Id);
         RedrawActiveBuffer();
     }

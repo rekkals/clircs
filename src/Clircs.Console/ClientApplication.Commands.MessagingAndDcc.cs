@@ -238,15 +238,15 @@ internal sealed partial class ClientApplication
         {
             return ValueTask.FromResult(CommandResult.Failure("Usage: /stop"));
         }
-
         var (session, buffer) = ResolveWindowContext(context);
-        var stopped = session is not null &&
+        var stoppedRead = buffer is not null && CancelWindowReads(buffer.Id);
+        var stoppedChat = session is not null &&
             buffer is { Kind: BufferKind.Channel or BufferKind.Query } &&
             session.CancelQueuedChat(buffer.Id);
 
-        return ValueTask.FromResult(stopped
+        return ValueTask.FromResult(stoppedRead || stoppedChat
             ? CommandResult.Success()
-            : CommandResult.Success("No queued chat to stop."));
+            : CommandResult.Success("No read or queued chat to stop."));
     }
 
     private static CommandResult OversizedSendFailure(string subject) =>

@@ -37,7 +37,8 @@ internal sealed partial class ClientApplication
         Register("notice", ["n"], "Send a notice to a nickname or channel.", NoticeAsync);
         Register("wallops", [], "Send a WALLOPS message.", WallopsAsync);
         Register("say", [], "Send text to the active channel, query, or DCC chat.", SayCommandAsync);
-        Register("stop", [], "Stop queued chat in the current channel or query.", StopAsync);
+        Register("read", [], "Display or send text from a file.", ReadFileAsync);
+        Register("stop", [], "Stop reads and queued chat in the current window.", StopAsync);
         Register("me", [], "Send an action to the active channel, query, or DCC chat.", MeAsync);
         Register("describe", [], "Send an action to a nickname or channel.", DescribeAsync);
         Register("ame", [], "Send an action to every joined channel on this network.", AllChannelActionAsync);

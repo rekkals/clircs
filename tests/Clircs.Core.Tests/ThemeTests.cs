@@ -65,6 +65,7 @@ internal static class ThemeTests
         suite.Add("window activation resets unread and scroll state through one owner", WindowActivationResetsTransientState);
         suite.Add("window removal clears terminal state and permits number reuse", WindowRemovalClearsTerminalState);
         suite.Add("viewport history snapshots are isolated from live event arrival", ViewportHistorySnapshotsAreIsolated);
+        suite.Add("read output preserves spaces and blank rows through reflow", ReadOutputPreservesRows);
         suite.Add("terminal wrapping keeps ordinary words intact", TerminalWrappingKeepsWordsIntact);
         suite.Add("wrapped URL fragments retain one complete hyperlink target", WrappedUrlsRetainCompleteTarget);
         suite.Add("transcript continuation lines begin at the left edge", TranscriptContinuationsBeginAtLeftEdge);
@@ -2610,6 +2611,35 @@ internal static class ThemeTests
         {
             Console.SetOut(original);
         }
+    }
+
+    private static void ReadOutputPreservesRows()
+    {
+        const string text = "  界 ab   cd.  ";
+        var presenter = new ConsolePresenter();
+        var sessionEvent = new SessionEvent(
+            NetworkSessionId.New(),
+            BufferId.New(),
+            SessionEventKind.Status,
+            text,
+            DateTimeOffset.UnixEpoch,
+            new Dictionary<string, string?> { ["event"] = "read.output" },
+            FormattedContent: IrcTextFormatting.Parse(text));
+
+        var narrow = CaptureRows(() => presenter.EventRows(sessionEvent, "#test", 0, int.MaxValue, 9));
+        Assert.True(narrow.SequenceEqual(["  界 ab ", "  cd.  "]));
+        Assert.Equal(narrow.Length, presenter.MeasureEventRows(sessionEvent, "#test", 9));
+
+        var wide = CaptureRows(() => presenter.EventRows(sessionEvent, "#test", 0, int.MaxValue, 20));
+        Assert.True(wide.SequenceEqual([text]));
+
+        var blank = sessionEvent with
+        {
+            Text = string.Empty,
+            FormattedContent = IrcTextFormatting.Parse(string.Empty)
+        };
+        var blankRows = CaptureRows(() => presenter.EventRows(blank, "#test", 0, int.MaxValue, 9));
+        Assert.True(blankRows.SequenceEqual([string.Empty]));
     }
 
     private static void TerminalWrappingKeepsWordsIntact()

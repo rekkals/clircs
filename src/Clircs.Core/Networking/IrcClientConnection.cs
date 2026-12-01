@@ -176,29 +176,62 @@ public sealed class IrcClientConnection : IAsyncDisposable
         RaiseWireLine(IrcWireDirection.Sent, IrcTextEncoding.Decode(line.AsSpan(0, line.Length - 2)));
     }
 
+    internal CancellationToken? CaptureOnlineConnectionToken()
+    {
+        var lifetime = _connectionLifetime;
+        if (_state != IrcConnectionState.Online || lifetime is null) return null;
+
+        try
+        {
+            var token = lifetime.Token;
+            return token.IsCancellationRequested ? null : token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
     internal Task QueueChatLine(
         BufferId bufferId,
         string target,
         string text,
         CancellationToken cancellationToken,
         Action beforeWrite,
-        Action afterWrite)
+        Action afterWrite,
+        CancellationToken? playbackConnection = null)
     {
-        var outbound = _outbound ?? throw new InvalidOperationException("Not connected to a server.");
+        var outbound = _outbound;
+        if (playbackConnection is { } original &&
+            (outbound is null || CaptureOnlineConnectionToken() != original))
+        {
+            throw new OperationCanceledException("The original IRC connection has closed.", original);
+        }
+
+        if (outbound is null)
+        {
+            throw new InvalidOperationException("Not connected to a server.");
+        }
+
         var line = IrcLineBuilder.Build("PRIVMSG", target, text);
 
-        return outbound.Enqueue(
-            line,
-            IrcOutboundPriority.Interactive,
-            cancellationToken,
-            cancelBeforeSend: true,
-            beforeWrite: beforeWrite,
-            afterWrite: () =>
-            {
-                RaiseWireLine(IrcWireDirection.Sent, IrcTextEncoding.Decode(line.AsSpan(0, line.Length - 2)));
-                afterWrite();
-            },
-            chatBufferId: bufferId);
+        void CompleteWrite()
+        {
+            RaiseWireLine(IrcWireDirection.Sent, IrcTextEncoding.Decode(line.AsSpan(0, line.Length - 2)));
+            afterWrite();
+        }
+
+        return playbackConnection.HasValue
+            ? outbound.EnqueueChatWhenSpaceAvailableAsync(
+                line, bufferId, cancellationToken, beforeWrite, CompleteWrite)
+            : outbound.Enqueue(
+                line,
+                IrcOutboundPriority.Interactive,
+                cancellationToken,
+                cancelBeforeSend: true,
+                beforeWrite: beforeWrite,
+                afterWrite: CompleteWrite,
+                chatBufferId: bufferId);
     }
 
     internal bool CancelQueuedChat(BufferId bufferId) =>

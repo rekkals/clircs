@@ -35,6 +35,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["config"] = "/config",
             ["backup"] = "/backup <command> [arguments]",
             ["logging"] = "/logging [command] [arguments]",
+            ["read"] = "/read <file> [--say] [--lines <number|start-end>] [--delay <milliseconds>]",
             ["network"] = "/network [command] [arguments]",
             ["disconnect"] = "/disconnect [reason]",
             ["reconnect"] = "/reconnect [cancel|tolerate]",

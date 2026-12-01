@@ -64,6 +64,9 @@ internal static class FloodResilienceTests
 
     private static async ValueTask OutboundQueueIsBoundedAsync()
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var cancellation = new CancellationTokenSource();
+        var token = timeout.Token;
         var transport = new BlockingTransport();
         await using var scheduler = new IrcOutboundScheduler(
             transport,
@@ -71,15 +74,35 @@ internal static class FloodResilienceTests
             criticalQueueLimit: 1,
             burstTokens: 100,
             tokenInterval: TimeSpan.FromMilliseconds(1));
-        var active = scheduler.EnqueueAsync("active\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, CancellationToken.None).AsTask();
-        await transport.WriteStarted.Task;
-        var pendingOne = scheduler.EnqueueAsync("one\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, CancellationToken.None).AsTask();
-        var pendingTwo = scheduler.EnqueueAsync("two\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, CancellationToken.None).AsTask();
+
+        var active = scheduler.EnqueueAsync(
+            "active\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, token).AsTask();
+        await transport.WriteStarted.Task.WaitAsync(token);
+        var pendingOne = scheduler.EnqueueAsync(
+            "one\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, token).AsTask();
+        var pendingTwo = scheduler.EnqueueAsync(
+            "two\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, token).AsTask();
+
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await scheduler.EnqueueAsync("excess\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, CancellationToken.None));
+            await scheduler.EnqueueAsync("excess\r\n"u8.ToArray(), IrcOutboundPriority.Interactive, token));
         Assert.True(exception.Message.Contains("queue is full", StringComparison.OrdinalIgnoreCase));
+
+        var bufferId = BufferId.New();
+        var waiting = scheduler.EnqueueChatWhenSpaceAvailableAsync(
+            "waiting\r\n"u8.ToArray(), bufferId, token, static () => { }, static () => { });
+        var canceled = scheduler.EnqueueChatWhenSpaceAvailableAsync(
+            "canceled\r\n"u8.ToArray(), bufferId, cancellation.Token, static () => { }, static () => { });
+        Assert.False(waiting.IsCompleted);
+        Assert.False(canceled.IsCompleted);
+
+        cancellation.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => canceled.WaitAsync(token));
+        Assert.True(canceled.IsCanceled);
+
         transport.Release.TrySetResult();
-        await Task.WhenAll(active, pendingOne, pendingTwo);
+        await Task.WhenAll(active, pendingOne, pendingTwo, waiting).WaitAsync(token);
+        Assert.True(transport.WrittenLines.SequenceEqual(
+            ["active\r\n", "one\r\n", "two\r\n", "waiting\r\n"]));
     }
 
     private static async ValueTask CanceledQueuedOutputIsNotSentAsync()

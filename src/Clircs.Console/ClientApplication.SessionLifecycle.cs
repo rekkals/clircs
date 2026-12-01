@@ -44,6 +44,7 @@ internal sealed partial class ClientApplication
         session.RegistrationCompleted += OnSessionRegistrationCompleted;
         session.SynchronizationCompleted += OnSessionSynchronizationCompleted;
         session.Disconnected += OnSessionDisconnected;
+        session.ChannelLeaving += CancelWindowReadSends;
         session.ServerFeaturesUpdated += OnSessionServerFeaturesUpdated;
         session.ChannelSynchronized += OnChannelSynchronized;
         session.ChannelNamesSynchronized += OnChannelNamesSynchronized;
@@ -130,6 +131,7 @@ internal sealed partial class ClientApplication
         session.RegistrationCompleted -= OnSessionRegistrationCompleted;
         session.SynchronizationCompleted -= OnSessionSynchronizationCompleted;
         session.Disconnected -= OnSessionDisconnected;
+        session.ChannelLeaving -= CancelWindowReadSends;
         session.ServerFeaturesUpdated -= OnSessionServerFeaturesUpdated;
         session.ChannelSynchronized -= OnChannelSynchronized;
         session.ChannelNamesSynchronized -= OnChannelNamesSynchronized;
@@ -195,7 +197,11 @@ internal sealed partial class ClientApplication
         _channelSynchronization.ClearSession(session.State.Id);
         _sessionLogging.ClearSession(session.State.Id);
         _logWriter.ReleaseSession(session.State.Id);
-        foreach (var bufferId in closedBufferIds) _presenter.ForgetInputHistory(bufferId);
+        foreach (var bufferId in closedBufferIds)
+        {
+            CancelWindowReads(bufferId);
+            _presenter.ForgetInputHistory(bufferId);
+        }
 
         await session.DisposeAsync();
         if (disconnectFailure is not null)
@@ -365,6 +371,11 @@ internal sealed partial class ClientApplication
 
     private void OnSessionDisconnected(IrcNetworkSession session, SessionDisconnectInfo info)
     {
+        foreach (var buffer in session.State.Buffers)
+        {
+            CancelWindowReadSends(buffer.Id);
+        }
+
         InvalidateDccRequests(session, "The IRC connection closed.");
         _sessionTransientState.ResetAutojoin(session.State.Id);
         _channelSynchronization.ClearSession(session.State.Id);

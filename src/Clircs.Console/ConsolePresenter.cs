@@ -74,7 +74,7 @@ internal sealed class ConsolePresenter
 
     private static bool HasInteractiveConsole => !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
-    private TerminalWidthMode WidthMode { get; set; } = TerminalWidthMode.Graphemes;
+    internal TerminalWidthMode WidthMode { get; private set; } = TerminalWidthMode.Graphemes;
 
     public int ViewportContentRows => HasInteractiveConsole
         ? Math.Max(1, Console.WindowHeight - 2 - (_topicBar is null ? 0 : 1))
@@ -2315,6 +2315,22 @@ internal sealed class ConsolePresenter
             return WrapFormatted(
                 $"{prefix}-{noticeNick}- ",
                 sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(noticeMessage),
+                defaultColor);
+        }
+
+        if (sessionEvent.Fields?.GetValueOrDefault("event") == "read.output")
+        {
+            var formatted = sessionEvent.FormattedContent ?? IrcTextFormatting.Parse(sessionEvent.Text);
+            return new WrappedEvent(
+                TerminalWordWrapper.Wrap(
+                    string.Empty,
+                    string.Empty,
+                    formatted.PlainText,
+                    width,
+                    WidthMode,
+                    preserveWhitespace: true),
+                formatted.PlainText,
+                formatted,
                 defaultColor);
         }
 

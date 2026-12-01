@@ -635,6 +635,7 @@ internal sealed partial class ClientApplication
             _windowStates.Remove(sessionEvent.BufferId);
             session.State.RemoveBuffer(sessionEvent.BufferId);
         }
+        CancelWindowReads(sessionEvent.BufferId);
         _presenter.ForgetInputHistory(sessionEvent.BufferId);
         return wasActive;
     }
