@@ -95,7 +95,8 @@ internal static class ScriptCommandRequestPolicy
     public static bool IsAllowed(
         CommandRegistry commands,
         CommandInput command,
-        bool allowRaw = false)
+        bool allowRaw = false,
+        bool allowRead = false)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(command);
@@ -105,8 +106,11 @@ internal static class ScriptCommandRequestPolicy
             return false;
         }
 
-        return definition.Name.Equals("raw", StringComparison.OrdinalIgnoreCase)
-            ? allowRaw
-            : AllowedCommands.Contains(definition.Name);
+        return definition.Name switch
+        {
+            "raw" => allowRaw,
+            "read" => allowRead,
+            _ => AllowedCommands.Contains(definition.Name)
+        };
     }
 }

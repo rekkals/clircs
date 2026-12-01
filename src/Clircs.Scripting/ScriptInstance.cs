@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Clircs.Commands;
+using Clircs.Infrastructure;
 using Clircs.Sessions;
 using Jint;
 using Jint.Native;
+using Jint.Runtime;
 
 namespace Clircs.Scripting;
 
@@ -106,6 +108,8 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
               String(name), Array.isArray(aliases) ? aliases.join(',') : String(aliases || ''),
               String(summary || ''), handler, JSON.stringify(help), argumentMode);
           },
+          dataDir: __clirc_data_dir,
+          read: path => __clirc_read(path),
           run: commandLine => __clirc_run(String(commandLine)),
           setTimeout: (handler, milliseconds) => __clirc_set_timeout(handler, Number(milliseconds)),
           clearTimeout: timerId => __clirc_clear_timeout(Number(timerId)),
@@ -171,6 +175,7 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
         HashSet<ScriptPermission> requestedPermissions,
         HashSet<ScriptPermission> permissions,
         ScriptHostServices services,
+        string dataDirectory,
         string storageDirectory,
         string secretDirectory,
         Action<ScriptError> recordError)
@@ -194,7 +199,7 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
 
         try
         {
-            BindHostFunctions();
+            BindHostFunctions(dataDirectory);
             _engine.Execute(Bootstrap, "clircs-bootstrap.js");
             var entryPath = ResolveEntryPath(script);
             _engine.Execute(File.ReadAllText(entryPath), entryPath);
@@ -337,8 +342,10 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
         return entryPath;
     }
 
-    private void BindHostFunctions()
+    private void BindHostFunctions(string dataDirectory)
     {
+        _engine.SetValue("__clirc_data_dir", dataDirectory);
+        _engine.SetValue("__clirc_read", new Func<JsValue, string>(ReadText));
         _engine.SetValue("__clirc_print", new Action<string>(Print));
         _engine.SetValue("__clirc_windows_active", new Func<string?>(WindowActive));
         _engine.SetValue("__clirc_windows_list", new Func<string>(WindowList));
@@ -629,7 +636,8 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
             _script.Manifest.Id,
             _currentContext,
             commandLine,
-            _permissions.Contains(ScriptPermission.Raw));
+            _permissions.Contains(ScriptPermission.Raw),
+            _permissions.Contains(ScriptPermission.Read));
     }
 
     private int SetTimeout(JsValue handler, double milliseconds)
@@ -700,6 +708,30 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
         if (timer is not null)
         {
             timer.Dispose();
+        }
+    }
+
+    private string ReadText(JsValue value)
+    {
+        try
+        {
+            Demand(ScriptPermission.Read);
+
+            var path = value.IsString() ? value.AsString() : null;
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new JavaScriptException(
+                    _engine.Intrinsics.TypeError, "clircs.read requires a file path.");
+            }
+
+            var resolvedPath = Path.GetFullPath(path, _script.Directory);
+            return Utf8TextFile.ReadText(resolvedPath);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+                ArgumentException or NotSupportedException)
+        {
+            throw new JavaScriptException(_engine.Intrinsics.Error, exception.Message);
         }
     }
 

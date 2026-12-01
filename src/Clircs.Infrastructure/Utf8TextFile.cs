@@ -9,6 +9,55 @@ public static class Utf8TextFile
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
+    private const int MaximumTextBytes = 1024 * 1024;
+
+    private static ReadOnlySpan<byte> Utf8Preamble => "\uFEFF"u8;
+
+    public static string ReadText(string path)
+    {
+        using var file = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        var length = file.Length;
+        if (length > MaximumTextBytes)
+        {
+            throw TextLimitExceeded(path);
+        }
+
+        using var contents = new MemoryStream((int)length);
+        Span<byte> chunk = stackalloc byte[4096];
+        while (true)
+        {
+            var remaining = MaximumTextBytes - (int)contents.Length;
+            var count = file.Read(chunk[..Math.Min(chunk.Length, remaining + 1)]);
+            if (count > remaining)
+            {
+                throw TextLimitExceeded(path);
+            }
+
+            if (count == 0) break;
+            contents.Write(chunk[..count]);
+        }
+
+        var bytes = contents.GetBuffer().AsSpan(0, (int)contents.Length);
+        if (bytes.StartsWith(Utf8Preamble))
+        {
+            bytes = bytes[Utf8Preamble.Length..];
+        }
+
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException exception)
+        {
+            throw new IOException($"Invalid UTF-8 in '{path}'.", exception);
+        }
+    }
+
+    private static IOException TextLimitExceeded(string path) =>
+        new($"File '{path}' exceeds the 1 MiB read limit.");
+
     public static async IAsyncEnumerable<(long Number, string Text)> ReadLinesAsync(
         string path,
         (long Start, long End)? range,
@@ -25,12 +74,12 @@ public static class Utf8TextFile
             FileOptions.Asynchronous | FileOptions.SequentialScan);
 
         var fileLength = file.Length;
-        var preamble = new byte[3];
+        var preamble = new byte[Utf8Preamble.Length];
         var contentStart = 0;
         if (fileLength >= preamble.Length &&
             await file.ReadAtLeastAsync(preamble, preamble.Length, false, cancellationToken)
                 .ConfigureAwait(false) == preamble.Length &&
-            preamble.AsSpan().SequenceEqual("\uFEFF"u8))
+            preamble.AsSpan().SequenceEqual(Utf8Preamble))
         {
             contentStart = preamble.Length;
         }

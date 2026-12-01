@@ -7,6 +7,7 @@ namespace Clircs.Scripting;
 public sealed partial class ScriptManager : IAsyncDisposable
 {
     private const int ErrorLimit = 100;
+    private readonly string _dataDirectory;
     private readonly string _scriptsDirectory;
     private readonly string? _installedScriptsDirectory;
     private readonly string _storageDirectory;
@@ -24,6 +25,7 @@ public sealed partial class ScriptManager : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         _services = services ?? throw new ArgumentNullException(nameof(services));
         var root = Path.GetFullPath(dataDirectory);
+        _dataDirectory = root;
         _scriptsDirectory = Path.Combine(root, "scripts");
         _installedScriptsDirectory = string.IsNullOrWhiteSpace(installedScriptsDirectory)
             ? null
@@ -342,6 +344,7 @@ public sealed partial class ScriptManager : IAsyncDisposable
                 requested,
                 granted,
                 _services,
+                _dataDirectory,
                 _storageDirectory,
                 _secretDirectory,
                 RecordError);

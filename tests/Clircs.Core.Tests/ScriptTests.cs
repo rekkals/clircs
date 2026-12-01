@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Clircs.Commands;
 using Clircs.ConsoleClient;
@@ -36,6 +37,8 @@ internal static class ScriptTests
         suite.Add("normal IRC commands do not require a permission", NormalIrcCommandsDoNotRequirePermissionAsync);
         suite.Add("raw command requests carry only explicitly granted raw access", RawPermissionRequiresGrantAsync);
         suite.Add("raw permission survives restart and remains revoked after restart", RawPermissionPersistsAndRevokesAsync);
+        suite.Add("script reads preserve UTF-8 text and enforce the byte limit", ScriptReadPreservesTextAsync);
+        suite.Add("script file reads and playback requests use the granted read permission", ScriptReadRequiresGrantAsync);
         suite.Add("local network permission requires an explicit grant", LocalNetworkPermissionRequiresGrantAsync);
         suite.Add("script window bindings preserve IDs scopes and return values", WindowBindingsPreserveContextAsync);
         suite.Add("script window input preserves literal text owned snapshots and captured context", WindowInputContractAsync);
@@ -50,7 +53,7 @@ internal static class ScriptTests
         suite.Add("script window bindings reject malformed lookup arguments", WindowBindingsRejectLookupArgumentsAsync);
         suite.Add("script window bindings reject malformed output", WindowBindingsRejectOutputArgumentsAsync);
         suite.Add("script window bindings enforce output boundaries", WindowBindingsEnforceOutputLimitsAsync);
-        suite.Add("script command policy allows raw only with its explicit grant", ScriptCommandRequestsAreRestricted);
+        suite.Add("script command policy requires explicit grants for raw and read", ScriptCommandRequestsAreRestricted);
         suite.Add("script headers are removed when a script unloads", ScriptHeadersAreOwnedAsync);
         suite.Add("failed script loads roll back host resources", FailedLoadRollsBackResourcesAsync);
         suite.Add("loaded scripts remain manageable when their source disappears", MissingLoadedSourceRemainsVisibleAsync);
@@ -849,7 +852,9 @@ internal static class ScriptTests
             ("raw", ["quote"]),
             ("debug", []),
             ("script", []),
-            ("quit", ["exit"])
+            ("quit", ["exit"]),
+            ("read", []),
+            ("stop", [])
         };
 
         foreach (var (name, aliases) in definitions)
@@ -889,7 +894,8 @@ internal static class ScriptTests
             "/script permissions attacker localnetwork on",
             "/quit",
             "/exit",
-            "/not-a-command"
+            "/not-a-command",
+            "/stop"
         ];
 
         foreach (var commandLine in denied)
@@ -897,6 +903,15 @@ internal static class ScriptTests
             var command = (CommandInput)commands.Parse(commandLine);
             Assert.False(ScriptCommandRequestPolicy.IsAllowed(commands, command));
             Assert.False(ScriptCommandRequestPolicy.IsAllowed(commands, command, allowRaw: true));
+            Assert.False(ScriptCommandRequestPolicy.IsAllowed(commands, command, allowRaw: true, allowRead: true));
+        }
+
+        foreach (var commandLine in new[] { "/read sample.txt", "/read sample.txt --say" })
+        {
+            var command = (CommandInput)commands.Parse(commandLine);
+            Assert.False(ScriptCommandRequestPolicy.IsAllowed(commands, command));
+            Assert.False(ScriptCommandRequestPolicy.IsAllowed(commands, command, allowRaw: true));
+            Assert.True(ScriptCommandRequestPolicy.IsAllowed(commands, command, allowRead: true));
         }
 
         string[] rawCommands =
@@ -1770,6 +1785,93 @@ internal static class ScriptTests
         Assert.True(host.CommandRequests.IsEmpty);
     }
 
+    private static async ValueTask ScriptReadPreservesTextAsync()
+    {
+        using var directory = new TemporaryDirectory();
+        const string scriptId = "read-text";
+        WriteScript(directory.Path, scriptId, """
+            if (clircs.read("sample.txt") !== "\t  \u000304\u00e9  \r\n\r\nlast.\n") {
+              throw new Error("The relative read changed the file text.");
+            }
+
+            const settings = JSON.parse(clircs.read(`${clircs.dataDir}/settings.json`));
+            if (settings.value !== "outside") {
+              throw new Error("The absolute read did not use the data directory.");
+            }
+
+            const atLimit = clircs.read("limit.txt");
+            if (atLimit.length !== 512 * 1024 || !atLimit.endsWith("\u00e9")) {
+              throw new Error("The file at the byte limit was not read in full.");
+            }
+
+            let oversizedError;
+            try {
+              clircs.read("oversized.txt");
+            } catch (error) {
+              oversizedError = error;
+            }
+
+            if (!(oversizedError instanceof Error) ||
+                !oversizedError.message.includes("oversized.txt") ||
+                !oversizedError.message.includes("1 MiB")) {
+              throw new Error("Expected a catchable error naming the oversized file and limit.");
+            }
+            """, ["read"]);
+
+        var scriptDirectory = Path.Combine(directory.Path, "scripts", scriptId);
+        File.WriteAllText(
+            Path.Combine(scriptDirectory, "sample.txt"),
+            "\t  \u000304\u00e9  \r\n\r\nlast.\n",
+            new UTF8Encoding(true));
+        File.WriteAllText(Path.Combine(directory.Path, "settings.json"), """{"value":"outside"}""");
+
+        var limitText = new string('\u00e9', 512 * 1024);
+        File.WriteAllText(Path.Combine(scriptDirectory, "limit.txt"), limitText);
+        File.WriteAllText(Path.Combine(scriptDirectory, "oversized.txt"), limitText + "x");
+
+        var host = new TestScriptHost();
+        await using var manager = new ScriptManager(directory.Path, host.Services);
+        await manager.LoadAsync(scriptId);
+    }
+
+    private static async ValueTask ScriptReadRequiresGrantAsync()
+    {
+        foreach (var granted in new[] { false, true })
+        {
+            using var directory = new TemporaryDirectory();
+            const string scriptId = "read-grant";
+            WriteScript(directory.Path, scriptId, """
+                clircs.registerCommand("readcheck", [], "Test read access.", () => {
+                  clircs.run("/read sample.txt --say");
+                  try {
+                    return clircs.read("sample.txt");
+                  } catch (error) {
+                    return error.message;
+                  }
+                });
+                """, ["commands", "read"]);
+            File.WriteAllText(
+                Path.Combine(directory.Path, "scripts", scriptId, "sample.txt"), "sample");
+
+            var host = new TestScriptHost();
+            await using var manager = new ScriptManager(directory.Path, host.Services);
+            await manager.SetPermissionAsync(scriptId, ScriptPermission.Read, granted);
+            await manager.LoadAsync(scriptId);
+
+            var context = new CommandContext(NetworkSessionId.New(), BufferId.New());
+            var result = await host.Commands["readcheck"].Handler(
+                context, ScriptInput(), CancellationToken.None);
+
+            Assert.True(result.Succeeded);
+            Assert.Equal(granted ? "sample" : "Script permission 'read' is not granted.", result.Message!);
+            Assert.True(host.CommandRequests.TryDequeue(out var request));
+            Assert.Equal(context, request.Context);
+            Assert.Equal("/read sample.txt --say", request.CommandLine);
+            Assert.Equal(granted, request.AllowRead);
+            Assert.False(request.AllowRaw);
+        }
+    }
+
     private static async ValueTask RawPermissionRequiresGrantAsync()
     {
         foreach (var allowRaw in new[] { false, true })
@@ -2195,7 +2297,8 @@ internal static class ScriptTests
 
                     return new CallbackDisposable(() => Commands.TryRemove(registration.Name, out _));
                 },
-                (scriptId, context, commandLine, allowRaw) => CommandRequests.Enqueue((scriptId, context, commandLine, allowRaw)),
+                (scriptId, context, commandLine, allowRaw, allowRead) =>
+                    CommandRequests.Enqueue((scriptId, context, commandLine, allowRaw, allowRead)),
                 (scriptId, contribution) =>
                 {
                     Headers[(scriptId, contribution.Id)] = contribution;
@@ -2239,7 +2342,12 @@ internal static class ScriptTests
 
         public ConcurrentDictionary<string, ScriptCommandRegistration> Commands { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        public ConcurrentQueue<(string ScriptId, CommandContext Context, string CommandLine, bool AllowRaw)> CommandRequests { get; } = new();
+        public ConcurrentQueue<(
+            string ScriptId,
+            CommandContext Context,
+            string CommandLine,
+            bool AllowRaw,
+            bool AllowRead)> CommandRequests { get; } = new();
 
         public ConcurrentDictionary<(string ScriptId, string ItemId), ScriptHeaderContribution> Headers { get; } = new();
 

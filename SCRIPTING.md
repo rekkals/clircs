@@ -99,6 +99,7 @@ The permissions below must be requested in the manifest and granted before their
 | `output` | Print local output, look up or create windows, and write styled text to windows. |
 | `storage` | Read and write private durable string settings. |
 | `raw` | Allow `/raw` and `/quote` through `clircs.run()`. |
+| `read` | Read text from any file your Windows account can read, using `clircs.read()` or `/read` through `clircs.run()`. |
 | `localnetwork` | Open text WebSockets restricted to the local machine. |
 | `secrets` | Prompt for and store values protected for the current Windows user. |
 | `ui` | Contribute constrained items to the window header. |
@@ -117,7 +118,7 @@ Use the permission commands to inspect grants or change individual permissions:
 
 Normal allowlisted IRC automation commands through `clircs.run()` require no additional permission. The `raw` permission permits `/raw` and its `/quote` alias to send arbitrary IRC protocol commands over the existing network connection.
 
-clircs commands for DCC, filesystem operations, configuration changes, credential management, connection management, and application administration remain unavailable through `clircs.run()`. Unknown and unapproved clircs commands fail closed. Allowed commands still pass through the ordinary parser, validation, captured network/window context, command execution lane, and outbound scheduler. Scripts never receive direct access to an IRC socket.
+clircs commands for DCC, filesystem changes, configuration changes, credential management, connection management, and application administration remain unavailable through `clircs.run()`. Unknown and unapproved clircs commands fail closed. Allowed commands still pass through the ordinary parser, validation, captured network/window context, command execution lane, and outbound scheduler. Scripts never receive direct access to an IRC socket.
 
 Local means local here. The `localnetwork` permission permits only `ws://` and `wss://` WebSockets whose host is `localhost` or a loopback IP address. It does not permit general HTTP requests or connections to external hosts.
 
@@ -427,6 +428,16 @@ Server notices use the `notice` event kind with `fields.serverNotice` set to `"t
 Events are delivered after clircs has applied protocol state, routing, and history storage, and handled the event's normal display. Scripts observe semantic events rather than parsing themed terminal output, so changing a theme does not quietly break an addon. Stable IDs distinguish identical channel names on simultaneous connections. Handlers can add notifications or other output while the original event follows clircs's normal behavior.
 
 One script may register at most 256 event handlers.
+
+### Reading Files
+
+`clircs.read(path)` requires `read`. It returns UTF-8 text synchronously, preserves whitespace and IRC formatting, and throws on failure or files over 1 MiB. Relative paths start in the script's manifest folder. `clircs.dataDir` is the read-only path printed by `clircs --config`.
+
+```javascript
+const settings = JSON.parse(clircs.read(`${clircs.dataDir}/appearance.json`));
+```
+
+With `read`, `clircs.run("/read rules.txt")` displays the file in the callback's window. Add `--say` to send it to that channel or query. Relative paths in the command start in the clircs working directory. `/stop` is user-only.
 
 ### Requesting clircs Commands
 

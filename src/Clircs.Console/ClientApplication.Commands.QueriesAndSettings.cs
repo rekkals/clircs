@@ -1001,12 +1001,18 @@ internal sealed partial class ClientApplication
         string scriptId,
         CommandContext context,
         string commandLine,
-        bool allowRaw)
+        bool allowRaw,
+        bool allowRead)
     {
-        _ = ExecuteQueuedScriptCommandAsync(scriptId, context, commandLine, allowRaw);
+        _ = ExecuteQueuedScriptCommandAsync(scriptId, context, commandLine, allowRaw, allowRead);
     }
 
-    private async Task ExecuteQueuedScriptCommandAsync(string scriptId, CommandContext context, string commandLine, bool allowRaw)
+    private async Task ExecuteQueuedScriptCommandAsync(
+        string scriptId,
+        CommandContext context,
+        string commandLine,
+        bool allowRaw,
+        bool allowRead)
     {
         try
         {
@@ -1017,7 +1023,7 @@ internal sealed partial class ClientApplication
                 return;
             }
 
-            if (!ScriptCommandRequestPolicy.IsAllowed(_commands, command, allowRaw))
+            if (!ScriptCommandRequestPolicy.IsAllowed(_commands, command, allowRaw, allowRead))
             {
                 PrintScriptOutput(scriptId, $"Command /{command.Name} is not available to scripts");
                 return;
@@ -1086,17 +1092,23 @@ internal sealed partial class ClientApplication
     private bool ConfirmScriptPermissions(ScriptPermissionRequest request)
     {
         var context = _commandExecution.CurrentContext ?? CaptureCommandContext();
+        List<PresentationField> fields =
+        [
+            new("ID", request.Id),
+            new("Name", request.Name),
+            new("Version", request.Version),
+            new("Requested", FormatPermissions(request.RequestedPermissions)),
+            new("Granted", FormatPermissions(request.GrantedPermissions)),
+            new("New", FormatPermissions(request.NewPermissions))
+        ];
+
+        if (request.NewPermissions.Contains(ScriptPermission.Read))
+        {
+            fields.Add(new("Read", "This script can read any file your Windows account can read."));
+        }
+
         DisplayCommandResult(
-            CommandResult.Success(new PresentationBlock(
-                "Load Script",
-                [
-                    new("ID", request.Id),
-                    new("Name", request.Name),
-                    new("Version", request.Version),
-                    new("Requested", FormatPermissions(request.RequestedPermissions)),
-                    new("Granted", FormatPermissions(request.GrantedPermissions)),
-                    new("New", FormatPermissions(request.NewPermissions))
-                ])),
+            CommandResult.Success(new PresentationBlock("Load Script", fields)),
             context);
 
         var response = _presenter.ReadPrompt(

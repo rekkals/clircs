@@ -13,7 +13,8 @@ public enum ScriptPermission
     LocalNetwork,
     Secrets,
     Ui,
-    Raw
+    Raw,
+    Read
 }
 
 public sealed record ScriptHeaderContribution(
@@ -53,7 +54,7 @@ public sealed record ScriptPermissionRequest(
 public sealed record ScriptHostServices(
     Action<string, string> Print,
     Func<ScriptCommandRegistration, IDisposable> RegisterCommand,
-    Action<string, CommandContext, string, bool> QueueCommand,
+    Action<string, CommandContext, string, bool, bool> QueueCommand,
     Action<string, ScriptHeaderContribution> SetHeader,
     Action<string, string> ClearHeader,
     Action<string> ClearHeaders,
