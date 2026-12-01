@@ -739,14 +739,17 @@ internal sealed class ConsolePresenter
                     }
                     checkResize = !_specialInputActive;
                 }
-                else if (key.Key is ConsoleKey.PageUp or ConsoleKey.PageDown)
+                else if (key.Key is ConsoleKey.PageUp or ConsoleKey.PageDown ||
+                    (key.Modifiers == ConsoleModifiers.Alt &&
+                     key.Key is ConsoleKey.U or ConsoleKey.D))
                 {
                     if (pendingInputKeys > 0)
                     {
                         UpdateInputRowUnsafe();
                         pendingInputKeys = 0;
                     }
-                    scrollDirection = key.Key == ConsoleKey.PageUp ? 1 : -1;
+
+                    scrollDirection = key.Key is ConsoleKey.PageUp or ConsoleKey.U ? 1 : -1;
                 }
                 else if (key.Key == ConsoleKey.Enter)
                 {
