@@ -112,6 +112,7 @@ internal sealed partial class ClientApplication
         Register("filterkickban", ["fkb"], "Ban a hostmask and kick matching non-friends from the active channel.", FilterKickBanAsync);
         Register("findnickkick", ["fnk"], "Kick active-channel members whose nicknames match a wildcard, except friends.", FindNickKickAsync);
         Register("kicknonops", ["knop"], "Kick non-operators from the active channel, except friends.", KickNonOperatorsAsync);
+        Register("comchan", [], "List channels you share with a nickname.", CommonChannelsAsync);
         Register("cop", [], "Op a nickname in eligible common channels.", CommonOpAsync);
         Register("cban", [], "Ban and deop a nickname in eligible common channels.", CommonBanAsync);
         Register("ckick", [], "Kick a nickname from eligible common channels.", CommonKickAsync);

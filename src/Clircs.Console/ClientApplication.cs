@@ -87,6 +87,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["filterkickban"] = "/filterkickban <wildcard> [reason]",
             ["findnickkick"] = "/findnickkick <wildcard> [reason]",
             ["kicknonops"] = "/kicknonops [reason]",
+            ["comchan"] = "/comchan <nick>",
             ["cop"] = "/cop <nick>",
             ["cban"] = "/cban <nick>",
             ["ckick"] = "/ckick <nick> [reason]",

@@ -1082,6 +1082,34 @@ internal sealed partial class ClientApplication
             $"Queued {targets.Length} kick(s) for matching non-friends in {channel.Name}.");
     }
 
+    private ValueTask<CommandResult> CommonChannelsAsync(
+        CommandContext context,
+        CommandInput input,
+        CancellationToken cancellationToken)
+    {
+        if (input.Arguments.Count != 1 || string.IsNullOrWhiteSpace(input.Arguments[0]))
+            return ValueTask.FromResult(CommandResult.Failure("Usage: /comchan <nick>"));
+
+        var session = RequireSession(out var failure);
+        if (session is null) return ValueTask.FromResult(failure);
+        if (session.ConnectionState != IrcConnectionState.Online)
+            return ValueTask.FromResult(CommandResult.Failure("Not connected to a server"));
+
+        var nickname = input.Arguments[0];
+        var ownNickname = session.CurrentNickname;
+        var channels = session.State.Channels
+            .Where(channel => channel.TryGetMember(ownNickname, out _) &&
+                channel.TryGetMember(nickname, out _))
+            .Select(channel => channel.Name)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var output = channels.Length == 0
+            ? $"No common channels with {nickname}"
+            : $"Common channels with {nickname}: {string.Join(' ', channels)}";
+        return ValueTask.FromResult(CommandResult.Success(output));
+    }
+
     private ValueTask<CommandResult> CommonOpAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken) =>
         CommonMemberOperationAsync(input, op: true, ban: false, kick: false, cancellationToken);
 
