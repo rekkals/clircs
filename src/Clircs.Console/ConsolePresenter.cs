@@ -2361,7 +2361,14 @@ internal sealed class ConsolePresenter
             ConsoleColor color,
             (string Text, ConsoleColor Color)[]? highlightLeading = null) =>
             new(
-                TerminalWordWrapper.Wrap(leading, formatted.PlainText, width, WidthMode),
+                TerminalWordWrapper.Wrap(
+                    leading,
+                    string.Empty,
+                    formatted.PlainText,
+                    width,
+                    WidthMode,
+                    preserveWhitespace: formatted.Runs.Any(
+                        run => run.Style.Background is not null || run.Style.Reverse)),
                 formatted.PlainText,
                 formatted,
                 color,
