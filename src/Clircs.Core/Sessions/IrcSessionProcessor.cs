@@ -484,12 +484,14 @@ public sealed class IrcSessionProcessor
                         ("numeric", "491"),
                         ("routeActive", "true"))));
                 break;
+            case "501" when message.Parameters.Count == 2 &&
+                !string.IsNullOrWhiteSpace(Last(message)):
             case "502":
                 events.Add(Status(
                     SessionEventKind.Error,
                     $"Could not set user modes: {Last(message)}",
                     now,
-                    Fields(("event", "usermodes"), ("numeric", "502"))));
+                    Fields(("event", "usermodes"), ("numeric", message.Command))));
                 break;
             case "302":
                 foreach (var entry in Last(message).Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -1023,6 +1025,16 @@ public sealed class IrcSessionProcessor
                             MaximumWidths: [PresentationTable.UnboundedWidth]),
                         Summary: partialAcceptSummary ?? $"{acceptedNicknames.Length:N0} accept {acceptEntryLabel}")));
                 break;
+            case "391" when message.Parameters.Count == 3 &&
+                !string.IsNullOrWhiteSpace(Last(message)):
+                events.Add(Status(SessionEventKind.Server, Last(message), now,
+                    Fields(("numeric", "391"))));
+                break;
+            case "402" when message.Parameters.Count == 3:
+                events.Add(Status(SessionEventKind.Error,
+                    $"No such server: {message.Parameters[1]}", now,
+                    Fields(("numeric", "402"))));
+                break;
             case "404":
                 var blockedTarget = message.Parameters.Count >= 2 ? message.Parameters[1] : "that target";
                 events.Add(Status(SessionEventKind.Error,
@@ -1045,6 +1057,17 @@ public sealed class IrcSessionProcessor
                         ("numeric", "531"),
                         ("target", restrictedMessageTarget),
                         ("routeActive", "true"))));
+                break;
+            case "407" when message.Parameters.Count == 3 &&
+                !string.IsNullOrWhiteSpace(Last(message)):
+                events.Add(Status(SessionEventKind.Error,
+                    $"{message.Parameters[1]}: {Last(message)}", now,
+                    Fields(("numeric", "407"))));
+                break;
+            case "441" when message.Parameters.Count == 4:
+                events.Add(Status(SessionEventKind.Error,
+                    $"{message.Parameters[1]} is not on {message.Parameters[2]}", now,
+                    Fields(("numeric", "441"))));
                 break;
             case "442":
                 var missingMembershipChannel = message.Parameters.Count >= 2 ? message.Parameters[1] : "that channel";
