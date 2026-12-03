@@ -441,15 +441,8 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         finally
         {
             Console.CancelKeyPress -= OnCancelKeyPress;
-            try
-            {
-                await CloseAllSessionsAsync(ResolveQuitMessage(null));
-                await _applicationWork.StopAndWaitAsync();
-            }
-            finally
-            {
-                _presenter.ExitFullScreen();
-            }
+            await CloseAllSessionsAsync(ResolveQuitMessage(null));
+            await _applicationWork.StopAndWaitAsync();
         }
     }
 
