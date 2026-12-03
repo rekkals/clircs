@@ -78,6 +78,21 @@ public static class CommandLineParser
         return normalized;
     }
 
+    public static string? ReadArgument(
+        string text,
+        out string remainder,
+        string? allowedInitialCharacters = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        var offset = 0;
+        var argument = ReadArgument(text, ref offset, allowedInitialCharacters);
+        remainder = argument is null && allowedInitialCharacters is not null
+            ? text
+            : text[offset..].TrimStart();
+        return argument;
+    }
+
     private static string[] Tokenize(string rawArguments)
     {
         if (rawArguments.Length == 0)
@@ -86,56 +101,71 @@ public static class CommandLineParser
         }
 
         var tokens = new List<string>();
+        var offset = 0;
+        while (ReadArgument(rawArguments, ref offset) is { } argument)
+        {
+            tokens.Add(argument);
+        }
+
+        return tokens.ToArray();
+    }
+
+    private static string? ReadArgument(
+        string text,
+        ref int offset,
+        string? allowedInitialCharacters = null)
+    {
+        while (offset < text.Length && char.IsWhiteSpace(text[offset]))
+        {
+            offset++;
+        }
+
+        if (offset == text.Length)
+        {
+            return null;
+        }
+
         var token = new StringBuilder();
         var quoted = false;
-        var tokenStarted = false;
-
-        for (var index = 0; index < rawArguments.Length; index++)
+        for (; offset < text.Length; offset++)
         {
-            var character = rawArguments[index];
+            var character = text[offset];
 
-            if (character == '\\' && quoted && index + 1 < rawArguments.Length &&
-                rawArguments[index + 1] is '\\' or '"')
+            if (character == '\\' && quoted && offset + 1 < text.Length &&
+                text[offset + 1] is '\\' or '"')
             {
-                token.Append(rawArguments[++index]);
-                tokenStarted = true;
-                continue;
+                character = text[++offset];
             }
-
-            if (character == '"')
+            else if (character == '"')
             {
                 quoted = !quoted;
-                tokenStarted = true;
                 continue;
             }
-
-            if (char.IsWhiteSpace(character) && !quoted)
+            else if (char.IsWhiteSpace(character) && !quoted)
             {
-                if (tokenStarted)
-                {
-                    tokens.Add(token.ToString());
-                    token.Clear();
-                    tokenStarted = false;
-                }
+                break;
+            }
 
-                continue;
+            if (allowedInitialCharacters is not null && token.Length == 0 &&
+                !allowedInitialCharacters.Contains(character))
+            {
+                return null;
             }
 
             token.Append(character);
-            tokenStarted = true;
+        }
+
+        if (allowedInitialCharacters is not null && token.Length == 0)
+        {
+            return null;
         }
 
         if (quoted)
         {
-            throw new CommandLineException("The command line contains an unfinished quoted argument.");
+            throw new CommandLineException("The command contains an unfinished quoted argument.");
         }
 
-        if (tokenStarted)
-        {
-            tokens.Add(token.ToString());
-        }
-
-        return tokens.ToArray();
+        return token.ToString();
     }
 }
 

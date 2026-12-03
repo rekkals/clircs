@@ -353,14 +353,15 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        if (input.Arguments.Count == 0)
+        var nickname = CommandLineParser.ReadArgument(input.RawArguments, out var message);
+        if (string.IsNullOrWhiteSpace(nickname))
         {
             return CommandResult.Failure("Usage: /query <nick> [message]");
         }
 
-        var buffer = session.State.GetOrCreateBuffer(BufferKind.Query, input.Arguments[0]);
+        var buffer = session.State.GetOrCreateBuffer(BufferKind.Query, nickname);
         SwitchTo(session, buffer);
-        if (TrySplitFirst(input.RawArguments, out _, out var message))
+        if (message.Length > 0)
         {
             await session.SendMessageAsync(buffer.Name, message, cancellationToken);
         }

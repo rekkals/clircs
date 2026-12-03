@@ -114,24 +114,17 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        string channel;
-        string? reason = null;
-        if (input.Arguments.Count > 0 && session.Features.IsChannel(input.Arguments[0]))
-        {
-            channel = input.Arguments[0];
-            TrySplitFirst(input.RawArguments, out _, out reason);
-        }
-        else if (active?.Kind == BufferKind.Channel)
-        {
-            channel = active.Name;
-            reason = input.RawArguments.Length == 0 ? null : input.RawArguments;
-        }
-        else
+        var requestedChannel = CommandLineParser.ReadArgument(
+            input.RawArguments, out var reason, session.Features.ChannelTypes);
+        var channel = requestedChannel ?? (active?.Kind == BufferKind.Channel ? active.Name : null);
+        if (channel is null)
         {
             return CommandResult.Failure("Usage: /part <channel> [reason]");
         }
 
-        var parameters = reason is null ? new[] { channel } : [channel, reason];
+        string[] parameters = requestedChannel is null && reason.Length == 0
+            ? [channel]
+            : [channel, reason];
         await session.SendAsync("PART", parameters, cancellationToken: cancellationToken);
         return CommandResult.Success();
     }
@@ -145,27 +138,15 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        string channel;
-        string reason;
-
-        if (input.Arguments.Count > 0 && session.Features.IsChannel(input.Arguments[0]))
-        {
-            channel = input.Arguments[0];
-            reason = TrySplitFirst(input.RawArguments, out _, out var suppliedReason)
-                ? suppliedReason
-                : "Cycling";
-        }
-        else if (active?.Kind == BufferKind.Channel)
-        {
-            channel = active.Name;
-            reason = input.RawArguments.Length == 0
-                ? "Cycling"
-                : input.RawArguments;
-        }
-        else
+        var requestedChannel = CommandLineParser.ReadArgument(
+            input.RawArguments, out var suppliedReason, session.Features.ChannelTypes);
+        var channel = requestedChannel ?? (active?.Kind == BufferKind.Channel ? active.Name : null);
+        if (channel is null)
         {
             return CommandResult.Failure("Usage: /cycle <channel> [reason]");
         }
+
+        var reason = suppliedReason.Length == 0 ? "Cycling" : suppliedReason;
 
         if (!session.State.TryGetChannel(channel, out _))
         {
@@ -219,13 +200,9 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        var channel = ActiveChannel();
-        var text = input.RawArguments;
-        if (input.Arguments.Count > 0 && session.Features.IsChannel(input.Arguments[0]))
-        {
-            channel = input.Arguments[0];
-            text = TrySplitFirst(input.RawArguments, out _, out var rest) ? rest : string.Empty;
-        }
+        var requestedChannel = CommandLineParser.ReadArgument(
+            input.RawArguments, out var text, session.Features.ChannelTypes);
+        var channel = requestedChannel ?? ActiveChannel();
 
         if (channel is null)
         {
@@ -352,10 +329,10 @@ internal sealed partial class ClientApplication
 
     private async ValueTask<CommandResult> KickAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken)
     {
-        var requestedChannel = input.Arguments.Count > 0 &&
-            ActiveSession()?.Features.IsChannel(input.Arguments[0]) == true
-                ? input.Arguments[0]
-                : null;
+        var requestedChannel = CommandLineParser.ReadArgument(
+            input.RawArguments,
+            out var remaining,
+            ActiveSession()?.Features.ChannelTypes ?? string.Empty);
 
         if (!TryGetOperatorChannel(
             out var session,
@@ -366,24 +343,13 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        var nicknameIndex = requestedChannel is null ? 0 : 1;
-        if (input.Arguments.Count <= nicknameIndex)
+        var nickname = CommandLineParser.ReadArgument(remaining, out var suppliedReason);
+        if (nickname is null)
         {
             return CommandResult.Failure("Usage: /kick [channel] <nick> [reason]");
         }
 
-        var rawArguments = input.RawArguments;
-        if (requestedChannel is not null)
-        {
-            TrySplitFirst(rawArguments, out _, out var remaining);
-            rawArguments = remaining;
-        }
-
-        var nickname = input.Arguments[nicknameIndex];
-        var reason = ResolveKickMessage(
-            TrySplitFirst(rawArguments, out _, out var suppliedReason)
-                ? suppliedReason
-                : null);
+        var reason = ResolveKickMessage(suppliedReason);
 
         await session!.SendAsync(
             "KICK",
@@ -399,7 +365,8 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        if (input.Arguments.Count == 0 || !channel!.TryGetMember(input.Arguments[0], out var member))
+        var nickname = CommandLineParser.ReadArgument(input.RawArguments, out var suppliedReason);
+        if (nickname is null || !channel!.TryGetMember(nickname, out var member))
         {
             return CommandResult.Failure("Usage: /kickban <nick> [reason]");
         }
@@ -411,7 +378,7 @@ internal sealed partial class ClientApplication
         }
 
         var mask = BanmaskFormatter.Create(member, _preferences.BanmaskStyle);
-        var reason = ResolveKickMessage(TrySplitFirst(input.RawArguments, out _, out var suppliedReason) ? suppliedReason : null);
+        var reason = ResolveKickMessage(suppliedReason);
         await session!.SendAsync("MODE", [channel!.Name, "+b", mask], cancellationToken: cancellationToken);
         await session.SendAsync("KICK", [channel.Name, member.Nickname, reason ?? member.Nickname], cancellationToken: cancellationToken);
         return CommandResult.Success($"Banning {mask} and kicking {member.Nickname}.");

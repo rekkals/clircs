@@ -18,6 +18,7 @@ internal static class StateAndCommandTests
         suite.Add("command parser preserves quoted Windows paths", CommandParsingPreservesWindowsPaths);
         suite.Add("command parser accepts whitespace after command names", CommandParsingAcceptsTabs);
         suite.Add("command argument modes preserve literal text and ordinary parsing", CommandArgumentModesPreserveText);
+        suite.Add("command parser reads an optional channel before literal text", CommandParserReadsOptionalChannel);
         suite.Add("double slash sends literal slash text", DoubleSlashIsChat);
         suite.Add("command registry resolves aliases to one handler", RegistryResolvesAlias);
         suite.Add("command registry rejects name collisions", RegistryRejectsCollisions);
@@ -107,6 +108,24 @@ internal static class StateAndCommandTests
             "two words",
             ((CommandInput)registry.Parse("/w \"two words\"")).Arguments.Single());
         Assert.Throws<CommandLineException>(() => registry.Parse("/w \"unfinished"));
+    }
+
+    private static void CommandParserReadsOptionalChannel()
+    {
+        const string channelTypes = "#&";
+        var channel = CommandLineParser.ReadArgument(
+            "\"#other\"   leaving \"now", out var reason, channelTypes);
+        Assert.Equal("#other", channel!);
+        Assert.Equal("leaving \"now", reason);
+
+        const string literalReason = "\"leaving now";
+        var omittedChannel = CommandLineParser.ReadArgument(
+            literalReason, out var preservedReason, channelTypes);
+        Assert.True(omittedChannel is null);
+        Assert.Equal(literalReason, preservedReason);
+
+        Assert.Throws<CommandLineException>(() =>
+            CommandLineParser.ReadArgument("\"#other", out _, channelTypes));
     }
 
     private static void ChannelModesAreBatched()

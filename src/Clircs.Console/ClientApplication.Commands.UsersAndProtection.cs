@@ -1029,13 +1029,14 @@ internal sealed partial class ClientApplication
         }
         else
         {
-            if (input.Arguments.Count == 0)
+            var targetPattern = CommandLineParser.ReadArgument(input.RawArguments, out var suppliedReason);
+            if (targetPattern is null)
             {
                 return CommandResult.Failure($"Usage: /{(setBan ? "filterkickban" : matchNick ? "findnickkick" : "filterkick")} <wildcard> [reason]");
             }
 
-            pattern = input.Arguments[0];
-            reason = ResolveKickMessage(TrySplitFirst(input.RawArguments, out _, out var supplied) ? supplied : null);
+            pattern = targetPattern;
+            reason = ResolveKickMessage(suppliedReason);
         }
 
         var comparer = new IrcNameComparer(session!.State.CaseMapping);
@@ -1135,7 +1136,12 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        if (input.Arguments.Count == 0)
+        var suppliedReason = string.Empty;
+        var nickname = kick
+            ? CommandLineParser.ReadArgument(input.RawArguments, out suppliedReason)
+            : input.Arguments.FirstOrDefault();
+
+        if (nickname is null)
         {
             return CommandResult.Failure($"Usage: /{(op ? "cop" : ban && kick ? "ckb" : ban ? "cban" : "ckick")} <nick>{(kick ? " [reason]" : string.Empty)}");
         }
@@ -1145,8 +1151,7 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        var nickname = input.Arguments[0];
-        var reason = ResolveKickMessage(TrySplitFirst(input.RawArguments, out _, out var supplied) ? supplied : null);
+        var reason = kick ? ResolveKickMessage(suppliedReason) : null;
         var eligible = session.State.Channels.Where(channel =>
             channel.TryGetMember(nickname, out _) &&
             channel.TryGetMember(session.CurrentNickname, out var self) &&
