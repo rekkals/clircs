@@ -18,11 +18,11 @@ internal sealed partial class ClientApplication
         Register("logging", ["log"], "Manage channel and query logging.", LoggingAsync);
         Register("server", ["connect"], "Connect to an IRC server or saved network profile.", ServerAsync);
         Register("network", ["net"], "Show network status, list connections, or manage saved network profiles.", NetworkAsync);
-        Register("disconnect", [], "Disconnect, but leave clircs running.", DisconnectAsync);
+        RegisterText("disconnect", [], "Disconnect, but leave clircs running.", DisconnectAsync);
         Register("reconnect", [], "Reconnect to the server.", ReconnectAsync);
-        Register("quit", ["exit"], "Disconnect and exit clircs.", QuitAsync);
+        RegisterText("quit", ["exit"], "Disconnect and exit clircs.", QuitAsync);
         Register("nick", [], "Change your nickname, or set it before connecting.", NickAsync);
-        Register("away", [], "Mark yourself as away.", AwayAsync);
+        RegisterText("away", [], "Mark yourself as away.", AwayAsync);
         Register("back", [], "Mark yourself as back.", BackAsync);
         Register("messages", ["inbox"], "Manage messages logged while away.", AwayMessagesAsync);
         Register("window", ["win"], "List windows or switch to another window.", BufferAsync);
@@ -33,16 +33,16 @@ internal sealed partial class ClientApplication
         Register("autojoin", ["ajoin"], "Manage autojoin channels for the active network profile.", AutojoinAsync);
         Register("aj", [], "Add a channel to the active network profile's autojoin list.", AutojoinAddAliasAsync);
         Register("rj", [], "Remove a channel from the active network profile's autojoin list.", AutojoinRemoveAliasAsync);
-        Register("msg", ["m"], "Send a message to a nickname or channel.", MessageAsync);
-        Register("notice", ["n"], "Send a notice to a nickname or channel.", NoticeAsync);
-        Register("wallops", [], "Send a WALLOPS message.", WallopsAsync);
-        Register("say", [], "Send text to the active channel, query, or DCC chat.", SayCommandAsync);
+        RegisterText("msg", ["m"], "Send a message to a nickname or channel.", MessageAsync);
+        RegisterText("notice", ["n"], "Send a notice to a nickname or channel.", NoticeAsync);
+        RegisterText("wallops", [], "Send a WALLOPS message.", WallopsAsync);
+        RegisterText("say", [], "Send text to the active channel, query, or DCC chat.", SayCommandAsync);
         Register("read", [], "Display or send text from a file.", ReadFileAsync);
         Register("stop", [], "Stop reads and queued chat in the current window.", StopAsync);
-        Register("me", [], "Send an action to the active channel, query, or DCC chat.", MeAsync);
-        Register("describe", [], "Send an action to a nickname or channel.", DescribeAsync);
-        Register("ame", [], "Send an action to every joined channel on this network.", AllChannelActionAsync);
-        Register("amsg", [], "Send a message to every joined channel on this network.", AllChannelMessageAsync);
+        RegisterText("me", [], "Send an action to the active channel, query, or DCC chat.", MeAsync);
+        RegisterText("describe", [], "Send an action to a nickname or channel.", DescribeAsync);
+        RegisterText("ame", [], "Send an action to every joined channel on this network.", AllChannelActionAsync);
+        RegisterText("amsg", [], "Send a message to every joined channel on this network.", AllChannelMessageAsync);
         Register("query", ["q"], "Open a private query window.", QueryAsync);
         Register("ctcp", [], "Send a CTCP request to a nickname.", CtcpAsync);
         Register("dcc", [], "Start and manage DCC chats, file transfers, and requests.", DccAsync);
@@ -78,7 +78,7 @@ internal sealed partial class ClientApplication
         Register("quietlist", [], "Display channel quiet masks.", QuietListAsync);
         Register("unban", [], "Remove a channel ban mask.", UnbanAsync);
         Register("clearbans", [], "Remove all bans from the active channel.", ClearBansAsync);
-        Register("appendtopic", ["at"], "Append text to the active channel topic.", AppendTopicAsync);
+        RegisterText("appendtopic", ["at"], "Append text to the active channel topic.", AppendTopicAsync);
         Register("cleartopic", ["ct"], "Clear the active channel topic.", ClearTopicAsync);
         Register("adduser", [], "Add a user to the active network's user directory.", AddUserAsync);
         Register("addbot", [], "Add a bot to the active network's user directory.", AddBotAsync);
@@ -111,7 +111,7 @@ internal sealed partial class ClientApplication
         Register("filterkick", ["fk"], "Kick active-channel members matching a hostmask, except friends.", FilterKickAsync);
         Register("filterkickban", ["fkb"], "Ban a hostmask and kick matching non-friends from the active channel.", FilterKickBanAsync);
         Register("findnickkick", ["fnk"], "Kick active-channel members whose nicknames match a wildcard, except friends.", FindNickKickAsync);
-        Register("kicknonops", ["knop"], "Kick non-operators from the active channel, except friends.", KickNonOperatorsAsync);
+        RegisterText("kicknonops", ["knop"], "Kick non-operators from the active channel, except friends.", KickNonOperatorsAsync);
         Register("comchan", [], "List channels you share with a nickname.", CommonChannelsAsync);
         Register("cop", [], "Op a nickname in eligible common channels.", CommonOpAsync);
         Register("cban", [], "Ban and deop a nickname in eligible common channels.", CommonBanAsync);
@@ -119,13 +119,13 @@ internal sealed partial class ClientApplication
         Register("ckb", [], "Ban and kick a nickname in eligible common channels.", CommonKickBanAsync);
         Register("massinvite", ["mi"], "Invite members of the active channel to another joined channel.", MassInviteAsync);
         Register("inviteall", ["ia"], "Invite a nickname to every eligible channel you've joined.", InviteAllAsync);
-        Register("wall", ["onotice"], "Notice operators in the active channel.", OperatorWallAsync);
-        Register("wallmsg", ["wmsg"], "Message operators in the active channel.", OperatorWallMessageAsync);
-        Register("voicenotice", ["vnotice"], "Notice voiced users and operators in the active channel.", VoiceNoticeAsync);
-        Register("voicemsg", ["vmsg"], "Message voiced users and operators in the active channel.", VoiceMessageAsync);
-        Register("nonopnotice", ["nnotice"], "Notice non-operators in the active channel.", NonOperatorNoticeAsync);
-        Register("nonopmsg", ["nmsg"], "Message non-operators in the active channel.", NonOperatorMessageAsync);
-        Register("userwall", ["uwall"], "Notice active-channel operators who are not marked as bots.", UserWallAsync);
+        RegisterText("wall", ["onotice"], "Notice operators in the active channel.", OperatorWallAsync);
+        RegisterText("wallmsg", ["wmsg"], "Message operators in the active channel.", OperatorWallMessageAsync);
+        RegisterText("voicenotice", ["vnotice"], "Notice voiced users and operators in the active channel.", VoiceNoticeAsync);
+        RegisterText("voicemsg", ["vmsg"], "Message voiced users and operators in the active channel.", VoiceMessageAsync);
+        RegisterText("nonopnotice", ["nnotice"], "Notice non-operators in the active channel.", NonOperatorNoticeAsync);
+        RegisterText("nonopmsg", ["nmsg"], "Message non-operators in the active channel.", NonOperatorMessageAsync);
+        RegisterText("userwall", ["uwall"], "Notice active-channel operators who are not marked as bots.", UserWallAsync);
         Register("names", [], "Request a channel's nickname list.", NamesAsync);
         Register("who", [], "Request WHO information for a channel, nickname, or mask.", WhoAsync);
         Register("ircops", [], "List IRC operators in a channel.", IrcOpsAsync);
@@ -149,6 +149,29 @@ internal sealed partial class ClientApplication
         Register("tls", [], "Show connection TLS status or manage saved certificate pins.", TlsAsync);
         Register("script", [], "Load and manage scripts.", ScriptAsync);
         Register("debug", [], "Open a raw IRC traffic window for the active network.", DebugAsync);
+    }
+
+    private void RegisterText(string name, string[] aliases, string summary, CommandHandler handler)
+    {
+        Register(
+            name,
+            aliases,
+            summary,
+            (context, input, cancellationToken) =>
+            {
+                var text = input.RawArguments.TrimStart();
+                if (text.Length != input.RawArguments.Length)
+                {
+                    input = input with
+                    {
+                        RawArguments = text,
+                        Arguments = text.Length == 0 ? [] : [text]
+                    };
+                }
+
+                return handler(context, input, cancellationToken);
+            },
+            argumentMode: CommandArgumentMode.Text);
     }
 
     private void Register(
