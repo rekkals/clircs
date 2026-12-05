@@ -28,16 +28,20 @@ public sealed class DccChatTransport : IAsyncDisposable
 
     public string? PeerCertificateFingerprint => _connection.PeerCertificateFingerprint;
 
+    public bool IsPeerAuthenticated => _connection.IsPeerAuthenticated;
+
     public static async ValueTask<DccChatTransport> ConnectAsync(
         string address,
         int port,
         CancellationToken cancellationToken,
-        bool secure = false)
+        bool secure = false,
+        DccCertificateAuthentication? authentication = null)
     {
+        authentication?.RequireSecureTransport(secure);
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         IDccTransportConnection connection = secure
-            ? await TlsDccTransportConnection.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false)
+            ? await TlsDccTransportConnection.ConnectAsync(address, port, cancellationToken, authentication).ConfigureAwait(false)
             : await TcpDccTransportConnection.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false);
         return new DccChatTransport(connection);
     }
@@ -48,11 +52,13 @@ public sealed class DccChatTransport : IAsyncDisposable
     internal static async ValueTask<DccChatTransport> FromAcceptedClientAsync(
         TcpClient client,
         bool secure,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DccCertificateAuthentication? authentication)
     {
         if (!secure) return FromAcceptedClient(client);
         return new DccChatTransport(
-            await TlsDccTransportConnection.FromAcceptedClientAsync(client, cancellationToken).ConfigureAwait(false));
+            await TlsDccTransportConnection.FromAcceptedClientAsync(client, cancellationToken, authentication)
+                .ConfigureAwait(false));
     }
 
     public async IAsyncEnumerable<string> ReadLinesAsync(
@@ -178,12 +184,13 @@ public sealed class DccChatListener : IAsyncDisposable
             $"No available DCC listening port was found in {ports}.", lastError);
     }
 
-    public async ValueTask<DccChatTransport> AcceptAsync(CancellationToken cancellationToken = default)
+    public async ValueTask<DccChatTransport> AcceptAsync(CancellationToken cancellationToken = default, DccCertificateAuthentication? authentication = null)
     {
+        authentication?.RequireSecureTransport(_secure);
         var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await DccChatTransport.FromAcceptedClientAsync(client, _secure, cancellationToken)
+            return await DccChatTransport.FromAcceptedClientAsync(client, _secure, cancellationToken, authentication)
                 .ConfigureAwait(false);
         }
         catch

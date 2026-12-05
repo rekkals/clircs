@@ -472,7 +472,9 @@ internal sealed partial class ClientApplication
         _preferences.OnJoinCreated,
         _preferences.OnJoinSync,
         _preferences.OnJoinModes,
-        _preferences.FloodControl);
+        _preferences.FloodControl,
+        AuthSchat: _preferences.AuthSchat,
+        AuthSsend: _preferences.AuthSsend);
 
     private void SaveAppearanceSettings() => _appearanceStore.Save(CaptureAppearanceSettings());
 
@@ -519,6 +521,8 @@ internal sealed partial class ClientApplication
         if (DccPortRange.TryParse(settings.DccPorts, out var ports)) _preferences.DccPorts = ports;
         _preferences.DccDownloads = settings.DccDownloads ?? _preferences.DccDownloads;
         _preferences.XdccAuto = settings.XdccAuto;
+        _preferences.AuthSchat = settings.AuthSchat;
+        _preferences.AuthSsend = settings.AuthSsend;
         if (BanmaskFormatter.TryParse(settings.DefaultBanmask, out var mask)) _preferences.BanmaskStyle = mask;
         _presenter.SetShowHosts(_preferences.ShowHosts);
     }

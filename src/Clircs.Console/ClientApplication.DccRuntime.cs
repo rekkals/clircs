@@ -5,7 +5,10 @@ using Clircs.Networking;
 using Clircs.Protocol;
 using Clircs.Sessions;
 using Clircs.State;
+using Clircs.Transport;
+using Clircs.Users;
 using System.Globalization;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Clircs.ConsoleClient;
 
@@ -96,6 +99,203 @@ internal sealed partial class ClientApplication
         }
     }
 
+    private (NetworkUserDirectory Directory, UserRecord User) ResolveSdccPeer(
+        DccRequest request,
+        bool copyDirectory = false)
+    {
+        if (FindSession(request.NetworkSessionId) is not { } session ||
+            session.ConnectionState != IrcConnectionState.Online)
+        {
+            throw new InvalidOperationException("The connection for this DCC request is no longer online.");
+        }
+
+        if (ProfileFor(session) is not { } profile)
+        {
+            throw new InvalidOperationException("SDCC certificate authentication requires a saved network profile.");
+        }
+
+        if (request.PeerHostmask is not { } hostmask)
+        {
+            throw new InvalidOperationException($"Cannot determine a hostmask for {request.Sender}.");
+        }
+
+        NetworkUserDirectory directory;
+        try
+        {
+            directory = _userAndChannelPolicy.GetDirectory(
+                profile.Id, () => _userDirectoryStore.Load(profile.Id));
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Could not load the userlist for {profile.DisplayName}: {exception.Message}", exception);
+        }
+
+        if (copyDirectory) directory = directory.DeepCopy();
+        var match = directory.Match(hostmask, session.State.CaseMapping);
+        if (match.Conflict)
+        {
+            throw new InvalidOperationException(
+                $"{request.Sender} matches multiple userlist entries on {profile.DisplayName}.");
+        }
+
+        if (match.User is not { } user)
+        {
+            throw new InvalidOperationException(
+                $"{request.Sender} does not match a userlist entry on {profile.DisplayName}.");
+        }
+
+        if (!user.Roles.HasFlag(UserRole.Sdcc))
+        {
+            throw new InvalidOperationException($"{user.Handle} requires global +s for SDCC authentication.");
+        }
+
+        return (directory, user);
+    }
+
+    private DccCertificateAuthentication? CreateSdccAuthentication(DccRequest request, CancellationToken requestCancellationToken)
+    {
+        var requiresCertificate = request.Offer.IsSecure &&
+            (request.Offer.Type == DccRequestType.Chat ? _preferences.AuthSchat : _preferences.AuthSsend);
+        if (!requiresCertificate) return null;
+
+        var (directory, user) = ResolveSdccPeer(request);
+        var profileId = directory.NetworkProfileId;
+        var userId = user.Id;
+        return new DccCertificateAuthentication(
+            LoadSdccCertificateForTls,
+            (certificate, cancellationToken) =>
+                VerifySdccPeerAsync(request.Id, profileId, userId, certificate, cancellationToken),
+            requestCancellationToken);
+    }
+
+    private X509Certificate2? LoadSdccCertificateForTls()
+    {
+        try
+        {
+            return _sdccLocalCertificate.Load(X509KeyStorageFlags.UserKeySet);
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new InvalidOperationException(exception.Message, exception);
+        }
+    }
+
+    private async ValueTask<bool> VerifySdccPeerAsync(
+        int requestId,
+        NetworkProfileId profileId,
+        UserRecordId userId,
+        SdccPeerCertificate certificate,
+        CancellationToken cancellationToken)
+    {
+        var (request, _, user) = ResolvePendingSdccPeer(
+            requestId, profileId, userId, cancellationToken);
+        if (request.State == DccRequestState.Pending)
+        {
+            if (!_dcc.Requests.TryTransition(request.Id, DccRequestState.Connecting, null, out _))
+            {
+                throw new InvalidOperationException("The DCC request is no longer pending.");
+            }
+
+            CancelDccExpiration(request.Id);
+        }
+        var previousFingerprint = user.RememberedSdccCertificate?.Sha256Fingerprint;
+        if (previousFingerprint == certificate.Sha256Fingerprint) return true;
+
+        var subject = TerminalTextSanitizer.Sanitize(certificate.Subject);
+        var fields = new List<PresentationField>
+        {
+            new("Request", $"#{request.Id} {DccProtocolName(request.Offer)}"),
+            new("Network", TerminalTextSanitizer.Sanitize(request.Network)),
+            new("Peer", TerminalTextSanitizer.Sanitize(request.Sender)),
+            new("Handle", TerminalTextSanitizer.Sanitize(user.Handle)),
+            new("Subject", string.IsNullOrWhiteSpace(subject) ? "no subject" : subject),
+            new("Expires", $"{certificate.ValidUntil:u}"),
+            new("SHA-256", FormatTlsFingerprint(certificate.Sha256Fingerprint))
+        };
+        if (previousFingerprint is not null)
+        {
+            fields.Add(new PresentationField("Previous SHA-256", FormatTlsFingerprint(previousFingerprint)));
+        }
+
+        var details = new PresentationBlock(
+            previousFingerprint is null ? "SDCC Certificate" : "SDCC Certificate Changed",
+            fields);
+        var answer = await Task.Run(
+            () => _presenter.ReadPrompt(
+                "Accept [o]nce, re[m]ember, or [r]eject (default)? ",
+                details,
+                cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+
+        var choice = answer?.Trim().ToLowerInvariant();
+        if (choice is not ("o" or "m")) return false;
+
+        var result = await _commandExecution.ExecuteAsync(
+            new CommandContext(request.NetworkSessionId, null),
+            token =>
+            {
+                var (_, directory, currentUser) = ResolvePendingSdccPeer(
+                    requestId, profileId, userId, token, copyDirectory: choice == "m");
+                var currentFingerprint = currentUser.RememberedSdccCertificate?.Sha256Fingerprint;
+                if (currentFingerprint == certificate.Sha256Fingerprint)
+                {
+                    return ValueTask.FromResult(CommandResult.Success());
+                }
+
+                if (currentFingerprint != previousFingerprint)
+                {
+                    throw new InvalidOperationException(
+                        "The remembered SDCC certificate changed while the prompt was open. Try again.");
+                }
+
+                if (choice == "m")
+                {
+                    token.ThrowIfCancellationRequested();
+                    currentUser.SetRememberedSdccCertificate(certificate);
+                    try
+                    {
+                        SaveUserDirectory(directory);
+                    }
+                    catch (Exception exception) when (
+                        exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        throw new InvalidOperationException(
+                            $"Could not remember the SDCC certificate: {exception.Message}", exception);
+                    }
+                }
+
+                return ValueTask.FromResult(CommandResult.Success());
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return result.Succeeded;
+    }
+
+    private (DccRequest Request, NetworkUserDirectory Directory, UserRecord User) ResolvePendingSdccPeer(
+        int requestId,
+        NetworkProfileId profileId,
+        UserRecordId userId,
+        CancellationToken cancellationToken,
+        bool copyDirectory = false)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_dcc.Requests.TryGet(requestId, out var request) ||
+            request is not { State: DccRequestState.Pending or DccRequestState.Connecting })
+        {
+            throw new InvalidOperationException("The DCC request is no longer pending.");
+        }
+
+        var (directory, user) = ResolveSdccPeer(request, copyDirectory);
+        if (directory.NetworkProfileId != profileId || user.Id != userId)
+        {
+            throw new InvalidOperationException("The userlist match for this DCC request changed.");
+        }
+
+        return (request, directory, user);
+    }
+
     private SessionEvent RouteDccProtocolEvent(SessionEvent sessionEvent)
     {
         var eventName = sessionEvent.Fields?.GetValueOrDefault("event");
@@ -136,7 +336,8 @@ internal sealed partial class ClientApplication
             };
         }
 
-        var sender = protocolFields.GetValueOrDefault("nick") ?? "unknown";
+        var senderNick = protocolFields.GetValueOrDefault("nick");
+        var sender = senderNick ?? "unknown";
 
         if (offer!.IsPassiveResponse)
         {
@@ -218,6 +419,14 @@ internal sealed partial class ClientApplication
             };
         }
 
+        var username = protocolFields.GetValueOrDefault("username");
+        var host = protocolFields.GetValueOrDefault("host");
+        var peerHostmask = offer!.IsSecure &&
+            !string.IsNullOrWhiteSpace(senderNick) &&
+            !string.IsNullOrWhiteSpace(username) &&
+            !string.IsNullOrWhiteSpace(host)
+                ? $"{senderNick}!{username}@{host}"
+                : null;
         var network = ProfileFor(session)?.DisplayName ?? session.Features.NetworkName ?? session.State.DisplayName;
         if (!_dcc.Requests.TryAddIncoming(
                 session.State.Id,
@@ -226,7 +435,8 @@ internal sealed partial class ClientApplication
                 offer!,
                 sessionEvent.ReceivedAt,
                 new IrcNameComparer(session.State.CaseMapping),
-                out var request))
+                out var request,
+                peerHostmask: peerHostmask))
         {
             var limitMessage =
                 $"Ignored DCC request from {sender}: the pending incoming DCC request limit has been reached";

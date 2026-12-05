@@ -55,7 +55,8 @@ public sealed class UserDirectoryStore
                 user.Comment,
                 user.ChannelComments,
                 user.CreatedAt,
-                user.UpdatedAt)),
+                user.UpdatedAt,
+                user.RememberedSdccCertificate)),
                 envelope.PolicyBans.Select(ban => new PolicyBan(
                     ban.Id,
                     ban.Mask,
@@ -88,7 +89,8 @@ public sealed class UserDirectoryStore
                 Comment = user.Comment,
                 ChannelComments = new Dictionary<string, string>(user.ChannelComments),
                 CreatedAt = user.CreatedAt,
-                UpdatedAt = user.UpdatedAt
+                UpdatedAt = user.UpdatedAt,
+                RememberedSdccCertificate = user.RememberedSdccCertificate
             }).ToArray(),
             PolicyBans = directory.PolicyBans.Select(ban => new StoredPolicyBan
             {
@@ -137,6 +139,9 @@ public sealed class UserDirectoryStore
         public DateTimeOffset CreatedAt { get; set; }
 
         public DateTimeOffset UpdatedAt { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SdccPeerCertificate? RememberedSdccCertificate { get; set; }
     }
 
     private sealed class StoredPolicyBan

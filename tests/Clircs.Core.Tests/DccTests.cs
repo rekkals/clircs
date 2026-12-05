@@ -10,6 +10,8 @@ using System.ComponentModel;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Clircs.Core.Tests;
@@ -45,6 +47,7 @@ internal static class DccTests
         suite.Add("DCC CHAT transport exchanges complete lines in both directions", ChatTransportExchangesLinesAsync);
         suite.Add("DCC CHAT transport listens on IPv6 when advertising IPv6", ChatTransportExchangesIpv6LinesAsync);
         suite.Add("Secure DCC CHAT negotiates TLS and exchanges complete lines", SecureChatTransportExchangesLinesAsync);
+        suite.Add("Secure DCC CHAT presents both certificates and honors peer rejection", SecureChatHonorsCertificateRejectionAsync);
         suite.Add("DCC listeners stop waiting promptly when their request is canceled", ListenersRespectCancellationAsync);
         suite.Add("DCC address conversion matches traditional integer notation", AddressConversionMatchesWireFormat);
         suite.Add("DCC port settings accept random single and ranged ports", PortRangeParses);
@@ -61,8 +64,10 @@ internal static class DccTests
         suite.Add("DCC SEND sender ignores premature acknowledgements", SendSenderIgnoresPrematureAcknowledgementsAsync);
         suite.Add("DCC SEND operations stop while waiting for peer traffic when canceled", SendOperationsRespectCancellationAsync);
         suite.Add("DCC passive SEND reverses the listener and connector roles", PassiveSendReversesTransportAsync);
-        suite.Add("Secure DCC SEND negotiates TLS and transfers with acknowledgements", SecureSendTransfersAsync);
-        suite.Add("Secure passive DCC SEND reverses roles over TLS", SecurePassiveSendReversesTransportAsync);
+        suite.Add("Secure DCC SEND negotiates TLS and transfers with acknowledgements", () => SecureSendTransfersAsync());
+        suite.Add("Secure passive DCC SEND reverses roles over TLS", () => SecurePassiveSendReversesTransportAsync());
+        suite.Add("Authenticated DCC SEND verifies both peers and transfers the file", () => RunAuthenticatedSendAsync(SecureSendTransfersAsync));
+        suite.Add("Authenticated passive DCC SEND verifies both peers and transfers the file", () => RunAuthenticatedSendAsync(SecurePassiveSendReversesTransportAsync));
         suite.Add("DCC downloads never overwrite existing files", DownloadStoreAvoidsCollisions);
         suite.Add("DCC downloads use safe Windows filenames", DownloadStoreUsesSafeWindowsFilenames);
         suite.Add("DCC resume distinguishes offers with colliding safe names", DownloadStoreSeparatesNormalizedResumeNames);
@@ -886,6 +891,82 @@ internal static class DccTests
         }
     }
 
+    private static async ValueTask SecureChatHonorsCertificateRejectionAsync()
+    {
+        try
+        {
+            using var listenerCertificate = CreateDccTestCertificate("CN=DCC listener");
+            using var connectorCertificate = CreateDccTestCertificate("CN=DCC connector");
+            var listenerFingerprint = listenerCertificate.GetCertHashString(HashAlgorithmName.SHA256);
+            var connectorFingerprint = connectorCertificate.GetCertHashString(HashAlgorithmName.SHA256);
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var rejectPeer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var listenerAuthentication = new DccCertificateAuthentication(
+                () => new X509Certificate2(listenerCertificate),
+                async (peer, cancellationToken) =>
+                {
+                    Assert.Equal(connectorFingerprint, peer.Sha256Fingerprint);
+                    // Let the connector finish verifying the listener before closing the socket.
+                    await rejectPeer.Task.WaitAsync(cancellationToken);
+                    return false;
+                });
+
+            var connectorAuthentication = new DccCertificateAuthentication(
+                () => new X509Certificate2(connectorCertificate),
+                (peer, _) => ValueTask.FromResult(peer.Sha256Fingerprint == listenerFingerprint));
+
+            await using var listener = DccChatListener.Start(
+                IPAddress.Loopback, DccPortRange.Random, secure: true);
+
+            var rejecting = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            {
+                await using var incoming = await listener.AcceptAsync(timeout.Token, listenerAuthentication);
+            });
+
+            try
+            {
+                await using var outgoing = await DccChatTransport.ConnectAsync(
+                    "127.0.0.1", listener.Port, timeout.Token, secure: true,
+                    authentication: connectorAuthentication);
+
+                rejectPeer.SetResult();
+                var rejection = await rejecting;
+
+                Assert.True(outgoing.IsPeerAuthenticated);
+                Assert.Equal(listenerFingerprint, outgoing.PeerCertificateFingerprint!);
+                Assert.Equal("The peer's SDCC certificate was rejected.", rejection.Message);
+            }
+            finally
+            {
+                timeout.Cancel();
+            }
+        }
+        catch (AuthenticationException exception) when (IsSchannelKeyStoreUnavailable(exception))
+        {
+            throw new TestSkippedException(
+                "Windows Schannel cannot access its per-user test key store in this sandbox.");
+        }
+    }
+
+    private static X509Certificate2 CreateDccTestCertificate(string subject)
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(
+            subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+            critical: false));
+
+        var now = DateTimeOffset.UtcNow;
+        using var certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(
+            certificate.Export(X509ContentType.Pfx),
+            password: null,
+            X509KeyStorageFlags.UserKeySet);
+    }
+
     private static async ValueTask ListenersRespectCancellationAsync()
     {
         using var cancellation = new CancellationTokenSource();
@@ -1286,7 +1367,9 @@ internal static class DccTests
         Assert.True(payload.SequenceEqual(destination.ToArray()));
     }
 
-    private static async ValueTask SecureSendTransfersAsync()
+    private static async ValueTask SecureSendTransfersAsync(
+        DccCertificateAuthentication? senderAuthentication = null,
+        DccCertificateAuthentication? receiverAuthentication = null)
     {
         try
         {
@@ -1295,9 +1378,10 @@ internal static class DccTests
             await using var listener = DccFileSendListener.Start(
                 IPAddress.Loopback, DccPortRange.Random, secure: true);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var accepting = listener.AcceptAsync(timeout.Token).AsTask();
+            var accepting = listener.AcceptAsync(timeout.Token, senderAuthentication).AsTask();
             await using var receiver = await DccFileReceiveTransport.ConnectAsync(
-                "127.0.0.1", listener.Port, timeout.Token, secure: true);
+                "127.0.0.1", listener.Port, timeout.Token, secure: true,
+                authentication: receiverAuthentication);
             await using var sender = await accepting;
             await using var source = new MemoryStream(payload);
             await using var destination = new MemoryStream();
@@ -1317,6 +1401,8 @@ internal static class DccTests
 
             Assert.True(sender.IsSecure);
             Assert.True(receiver.IsSecure);
+            Assert.Equal(senderAuthentication is not null, sender.IsPeerAuthenticated);
+            Assert.Equal(receiverAuthentication is not null, receiver.IsPeerAuthenticated);
             Assert.True(sender.SecurityProtocol is "Tls12" or "Tls13");
             Assert.True(receiver.SecurityProtocol is "Tls12" or "Tls13");
             Assert.True(!string.IsNullOrWhiteSpace(receiver.PeerCertificateFingerprint));
@@ -1329,7 +1415,9 @@ internal static class DccTests
         }
     }
 
-    private static async ValueTask SecurePassiveSendReversesTransportAsync()
+    private static async ValueTask SecurePassiveSendReversesTransportAsync(
+        DccCertificateAuthentication? senderAuthentication = null,
+        DccCertificateAuthentication? receiverAuthentication = null)
     {
         try
         {
@@ -1337,9 +1425,10 @@ internal static class DccTests
             await using var listener = DccFileReceiveListener.Start(
                 IPAddress.Loopback, DccPortRange.Random, secure: true);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var accepting = listener.AcceptAsync(timeout.Token).AsTask();
+            var accepting = listener.AcceptAsync(timeout.Token, receiverAuthentication).AsTask();
             await using var sender = await DccFileSendTransport.ConnectAsync(
-                "127.0.0.1", listener.Port, timeout.Token, secure: true);
+                "127.0.0.1", listener.Port, timeout.Token, secure: true,
+                authentication: senderAuthentication);
             await using var receiver = await accepting;
             await using var source = new MemoryStream(payload);
             await using var destination = new MemoryStream();
@@ -1351,6 +1440,8 @@ internal static class DccTests
 
             Assert.True(sender.IsSecure);
             Assert.True(receiver.IsSecure);
+            Assert.Equal(senderAuthentication is not null, sender.IsPeerAuthenticated);
+            Assert.Equal(receiverAuthentication is not null, receiver.IsPeerAuthenticated);
             Assert.True(!string.IsNullOrWhiteSpace(sender.PeerCertificateFingerprint));
             Assert.True(payload.SequenceEqual(destination.ToArray()));
         }
@@ -1360,6 +1451,37 @@ internal static class DccTests
                 "Windows Schannel cannot access its per-user test key store in this sandbox. This test passes in a normal Windows process.");
         }
     }
+    private static async ValueTask RunAuthenticatedSendAsync(
+        Func<DccCertificateAuthentication, DccCertificateAuthentication, ValueTask> transfer)
+    {
+        using var senderCertificate = CreateDccTestCertificate("CN=DCC sender");
+        using var receiverCertificate = CreateDccTestCertificate("CN=DCC receiver");
+        var senderFingerprint = senderCertificate.GetCertHashString(HashAlgorithmName.SHA256);
+        var receiverFingerprint = receiverCertificate.GetCertHashString(HashAlgorithmName.SHA256);
+
+        var senderVerified = false;
+        var receiverVerified = false;
+        var senderAuthentication = new DccCertificateAuthentication(
+            () => new X509Certificate2(senderCertificate),
+            (peer, _) =>
+            {
+                senderVerified = peer.Sha256Fingerprint == receiverFingerprint;
+                return ValueTask.FromResult(senderVerified);
+            });
+        var receiverAuthentication = new DccCertificateAuthentication(
+            () => new X509Certificate2(receiverCertificate),
+            (peer, _) =>
+            {
+                receiverVerified = peer.Sha256Fingerprint == senderFingerprint;
+                return ValueTask.FromResult(receiverVerified);
+            });
+
+        await transfer(senderAuthentication, receiverAuthentication);
+
+        Assert.True(senderVerified, "The sender did not verify the receiver's certificate.");
+        Assert.True(receiverVerified, "The receiver did not verify the sender's certificate.");
+    }
+
 
     private static void DownloadStoreAvoidsCollisions()
     {

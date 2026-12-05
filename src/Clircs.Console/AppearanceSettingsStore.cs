@@ -43,7 +43,9 @@ internal sealed record AppearanceSettings(
     bool OnJoinCreated = true,
     bool OnJoinSync = true,
     bool OnJoinModes = false,
-    bool FloodControl = true);
+    bool FloodControl = true,
+    bool AuthSchat = false,
+    bool AuthSsend = false);
 
 internal sealed class AppearanceSettingsStore
 {
@@ -131,7 +133,9 @@ internal sealed class AppearanceSettingsStore
                 stored.OnJoinCreated,
                 stored.OnJoinSync,
                 stored.OnJoinModes,
-                stored.FloodControl);
+                stored.FloodControl,
+                AuthSchat: stored.AuthSchat,
+                AuthSsend: stored.AuthSsend);
         }
         catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -185,6 +189,8 @@ internal sealed class AppearanceSettingsStore
             DccPorts = settings.DccPorts,
             DccDownloads = settings.DccDownloads,
             XdccAuto = settings.XdccAuto,
+            AuthSchat = settings.AuthSchat,
+            AuthSsend = settings.AuthSsend,
             AwayMessage = settings.AwayMessage,
             OutputRoutes = new Dictionary<string, string>(settings.OutputRoutes, StringComparer.OrdinalIgnoreCase)
         };
@@ -267,6 +273,8 @@ internal sealed class AppearanceSettingsStore
         public string DccPorts { get; set; } = "random";
         public string? DccDownloads { get; set; }
         public bool XdccAuto { get; set; }
+        public bool AuthSchat { get; set; }
+        public bool AuthSsend { get; set; }
         public string AwayMessage { get; set; } = "away";
         public Dictionary<string, string> OutputRoutes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }

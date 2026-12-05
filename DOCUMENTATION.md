@@ -335,7 +335,13 @@ Secure `DCC SEND` uses `SSEND` and the same TLS versions:
 
 Incoming `SCHAT` and `SSEND` requests use the ordinary `/dcc accept`, `/dcc reject`, and `/dcc cancel` commands, and `SSEND` can use `/dcc resume`.
 
-`SCHAT` encrypts the direct connection, but as of this version, does not do certificate authentication. I know, but that's how eggdrop does it by default, and eggdrop is the only reason SCHAT was even implemented in clircs.
+#### Certificate Authentication
+
+Use `/dcc cert set <file.pfx>` to import a certificate and private key you generated outside clircs. `/dcc cert` shows its UID, expiry, and SHA-1 fingerprint. `/dcc cert clear` removes the local certificate.
+
+Use `/set auth.schat on` for secure chat or `/set auth.ssend on` for secure file transfers. When enabled, clircs presents your certificate and requires a valid peer certificate. The peer must match one userlist entry on the saved network profile. Use `/chattr <handle> +s` to enable SDCC authentication for that entry. The global flag is also available as `+sdcc`.
+
+A matching saved SHA-256 fingerprint is accepted automatically. For a new or changed certificate, verify the fingerprint before accepting it once or remembering it. Use `/uwhois <handle>` to see a remembered certificate and `/dcc cert forget <handle>` to remove it.
 
 ### XDCC Downloads
 
@@ -352,6 +358,8 @@ XDCC pack requests use the normal incoming DCC transfer system:
 The first asks the bot for its `LIST`, the second requests an ordinary `SEND`, and the third asks for `SSEND` without falling back to plaintext. Pack numbers may be written as `42` or `#42`.
 
 `xdcc.auto` defaults to `off`, requiring normal `/dcc accept <id>` or `/dcc reject <id>` handling. Enable it with `/set xdcc.auto on` before requesting packs to automatically accept one matching transfer per request. Matching uses the bot, connection, and SEND/SSEND type. Downloads start without switching your current window.
+
+Secure XDCC downloads still follow `auth.ssend`, including the trust prompt for a new or changed certificate.
 
 `/xdcc pending` lists waiting autoaccept requests on the active connection. `/xdcc cancel <bot>` clears that bot's waiting authorizations on that connection and sends `XDCC REMOVE` to leave its queue. Active downloads continue; use `/dcc cancel <id>` to cancel those.
 

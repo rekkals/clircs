@@ -168,6 +168,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
     private readonly TlsCertificatePromptPolicy _tlsCertificatePolicy;
     private readonly NetworkProfileStore _profileStore;
     private readonly NetworkCredentialStore _networkCredentials;
+    private readonly SdccLocalCertificateStore _sdccLocalCertificate;
     private readonly ScriptManager _scriptManager;
     private readonly UserDirectoryStore _userDirectoryStore;
     private readonly ThemeManager _themeManager;
@@ -227,6 +228,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             System.IO.Path.Combine(dataDirectory, "trusted-certificates.json"));
         _profileStore = new NetworkProfileStore(System.IO.Path.Combine(dataDirectory, "networks.toml"));
         _networkCredentials = new NetworkCredentialStore(System.IO.Path.Combine(dataDirectory, "network-secrets.json"));
+        _sdccLocalCertificate = new SdccLocalCertificateStore(dataDirectory);
         _userDirectoryStore = new UserDirectoryStore(System.IO.Path.Combine(dataDirectory, "users"));
         _themeManager = new ThemeManager(System.IO.Path.Combine(dataDirectory, "themes"));
         _appearanceStore = new AppearanceSettingsStore(System.IO.Path.Combine(dataDirectory, "appearance.json"));
@@ -285,6 +287,8 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         if (DccPortRange.TryParse(appearance.DccPorts, out var dccPorts)) _preferences.DccPorts = dccPorts;
         _preferences.DccDownloads = ResolveDccDownloadDirectory(appearance.DccDownloads, dataDirectory);
         _preferences.XdccAuto = appearance.XdccAuto;
+        _preferences.AuthSchat = appearance.AuthSchat;
+        _preferences.AuthSsend = appearance.AuthSsend;
         if (BanmaskFormatter.TryParse(appearance.DefaultBanmask, out var banmaskStyle)) _preferences.BanmaskStyle = banmaskStyle;
         _presenter.SetShowHosts(_preferences.ShowHosts);
         _scriptManager = new ScriptManager(

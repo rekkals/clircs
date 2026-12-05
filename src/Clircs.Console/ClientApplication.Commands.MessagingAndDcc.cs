@@ -1,7 +1,9 @@
+using System.Formats.Asn1;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Clircs.Commands;
 using Clircs.Dcc;
 using Clircs.Networking;
@@ -585,6 +587,10 @@ internal sealed partial class ClientApplication
         }
 
         var operation = input.Arguments[0].ToLowerInvariant();
+        if (operation == "cert")
+        {
+            return ConfigureDccCertificate(input);
+        }
         if (operation is "chat" or "schat")
         {
             if (input.Arguments.Count < 2)
@@ -778,6 +784,117 @@ internal sealed partial class ClientApplication
         return CommandResult.Failure(DccUsage());
     }
 
+    private CommandResult ConfigureDccCertificate(CommandInput input)
+    {
+        const string usage = "Usage: /dcc cert [set <file.pfx>|clear|forget <handle>]";
+        var action = input.Arguments.Count > 1
+            ? input.Arguments[1].ToLowerInvariant()
+            : string.Empty;
+
+        try
+        {
+            if (input.Arguments.Count == 1)
+            {
+                using var certificate = _sdccLocalCertificate.Load();
+                if (certificate is null)
+                {
+                    return CommandResult.Success("No SDCC certificate configured");
+                }
+
+                var uid = ReadSdccCertificateUid(certificate.SubjectName);
+                var expires = new DateTimeOffset(certificate.NotAfter);
+                return CommandResult.Success(new PresentationBlock(
+                    "SDCC Certificate",
+                    [
+                        new("UID", string.IsNullOrWhiteSpace(uid) ? "none" : uid),
+                        new("Expires", $"{expires:u}"),
+                        new("SHA-1", certificate.GetCertHashString(HashAlgorithmName.SHA1))
+                    ]));
+            }
+
+            if (action == "set" && input.Arguments.Count == 3)
+            {
+                var path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(input.Arguments[2]));
+                var password = _presenter.ReadSecret("PKCS#12 certificate password (blank if none; Esc cancels): ");
+                if (password is null)
+                {
+                    return CommandResult.Failure("SDCC certificate configuration canceled");
+                }
+
+                _sdccLocalCertificate.Set(path, password);
+                return CommandResult.Success("SDCC certificate saved");
+            }
+
+            if (action == "clear" && input.Arguments.Count == 2)
+            {
+                _sdccLocalCertificate.Clear();
+                return CommandResult.Success("SDCC certificate cleared");
+            }
+
+            if (action == "forget" && input.Arguments.Count == 3)
+            {
+                if (!TryGetUserDirectory(out _, out var directory, out var failure))
+                {
+                    return failure;
+                }
+
+                var user = directory!.Find(input.Arguments[2]);
+                if (user is null)
+                {
+                    return CommandResult.Failure($"No user named '{input.Arguments[2]}'.");
+                }
+
+                if (user.RememberedSdccCertificate is null)
+                {
+                    return CommandResult.Failure($"No remembered SDCC certificate for {user.Handle}.");
+                }
+
+                user.SetRememberedSdccCertificate(null);
+                SaveUserDirectory(directory);
+                return CommandResult.Success($"Forgot the SDCC certificate for {user.Handle}.");
+            }
+
+            return CommandResult.Failure(usage);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or InvalidDataException
+                or CryptographicException or AsnContentException or ArgumentException
+                or InvalidOperationException)
+        {
+            return CommandResult.Failure($"SDCC certificate: {exception.Message}");
+        }
+    }
+
+    private static string? ReadSdccCertificateUid(X500DistinguishedName subject)
+    {
+        const string uidOid = "0.9.2342.19200300.100.1.1";
+        var name = new AsnReader(subject.RawData, AsnEncodingRules.DER).ReadSequence();
+        while (name.HasData)
+        {
+            var attributes = name.ReadSetOf(skipSortOrderValidation: true);
+            while (attributes.HasData)
+            {
+                var attribute = attributes.ReadSequence();
+                if (attribute.ReadObjectIdentifier() != uidOid) continue;
+
+                var tag = attribute.PeekTag();
+                if (tag.TagClass != TagClass.Universal) return "unavailable";
+
+                return (UniversalTagNumber)tag.TagValue switch
+                {
+                    UniversalTagNumber.UTF8String or UniversalTagNumber.PrintableString
+                        or UniversalTagNumber.IA5String or UniversalTagNumber.T61String
+                        or UniversalTagNumber.BMPString =>
+                        TerminalTextSanitizer.Sanitize(
+                            attribute.ReadCharacterString((UniversalTagNumber)tag.TagValue)),
+                    _ => "unavailable"
+                };
+            }
+        }
+
+        return null;
+    }
+
     private async ValueTask<CommandResult> CancelDccChatAsync(DccRequest request)
     {
         var protocol = DccProtocolName(request.Offer);
@@ -811,7 +928,7 @@ internal sealed partial class ClientApplication
     }
 
     private static string DccUsage() =>
-        "Usage: /dcc <chat|schat|send|ssend|list|show|accept|reject|resume|cancel> [arguments]";
+        "Usage: /dcc <chat|schat|send|ssend|cert|list|show|accept|reject|resume|cancel> [arguments]";
 
     private static string DccStateText(DccRequestState state) =>
         state == DccRequestState.Cancelled ? "canceled" : state.ToString().ToLowerInvariant();
@@ -1083,6 +1200,7 @@ internal sealed partial class ClientApplication
     {
         try
         {
+            var authentication = CreateSdccAuthentication(request, transfer.Lifetime.Token);
             DccFileReceiveTransport transport;
             using (var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(transfer.Lifetime.Token))
             {
@@ -1092,8 +1210,8 @@ internal sealed partial class ClientApplication
                     transport = transfer.Listener is null
                         ? await DccFileReceiveTransport.ConnectAsync(
                             request.Offer.Address, request.Offer.Port, connectionTimeout.Token,
-                            request.Offer.IsSecure)
-                        : await transfer.Listener.AcceptAsync(connectionTimeout.Token);
+                            request.Offer.IsSecure, authentication)
+                        : await transfer.Listener.AcceptAsync(connectionTimeout.Token, authentication);
                 }
                 catch (OperationCanceledException) when (!transfer.Lifetime.IsCancellationRequested)
                 {
@@ -1214,6 +1332,21 @@ internal sealed partial class ClientApplication
         outgoing.Lifetime.Dispose();
     }
 
+    private static string? FindOutgoingSdccPeerHostmask(IrcNetworkSession session, string nickname)
+    {
+        var comparer = new IrcNameComparer(session.State.CaseMapping);
+        var hostmasks = session.State.Channels
+            .SelectMany(channel => channel.Members)
+            .Where(member => comparer.Equals(member.Nickname, nickname))
+            .Select(member => member.FullMask)
+            .OfType<string>()
+            .Distinct(comparer)
+            .Take(2)
+            .ToArray();
+
+        return hostmasks.Length == 1 ? hostmasks[0] : null;
+    }
+
     private async ValueTask<CommandResult> StartOutgoingDccSendAsync(
         string nickname,
         string requestedPath,
@@ -1233,6 +1366,7 @@ internal sealed partial class ClientApplication
             return CommandResult.Failure($"Usage: /dcc {(secure ? "ssend" : "send")} <nick> <file> [--passive]");
         }
 
+        var peerHostmask = secure ? FindOutgoingSdccPeerHostmask(session, nickname) : null;
         string filePath;
         FileInfo file;
         try
@@ -1287,7 +1421,8 @@ internal sealed partial class ClientApplication
                 new DccOffer(DccRequestType.Send, filename, address.ToString(), port, file.Length, token, payload,
                     secure),
                 DateTimeOffset.Now,
-                direction: DccRequestDirection.Outgoing);
+                direction: DccRequestDirection.Outgoing,
+                peerHostmask: peerHostmask);
             outgoing = new OutgoingDccSend(
                 request.Id,
                 filePath,
@@ -1342,7 +1477,8 @@ internal sealed partial class ClientApplication
     {
         try
         {
-            await using var transport = await outgoing.Listener!.AcceptAsync(outgoing.Lifetime.Token);
+            var authentication = CreateSdccAuthentication(request, outgoing.Lifetime.Token);
+            await using var transport = await outgoing.Listener!.AcceptAsync(outgoing.Lifetime.Token, authentication);
             await CompleteOutgoingDccSendAsync(request, outgoing, transport);
         }
         catch (OperationCanceledException) when (outgoing.Lifetime.IsCancellationRequested)
@@ -1372,10 +1508,11 @@ internal sealed partial class ClientApplication
     {
         try
         {
+            var authentication = CreateSdccAuthentication(request, outgoing.Lifetime.Token);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(outgoing.Lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             await using var transport = await DccFileSendTransport.ConnectAsync(
-                request.Offer.Address, request.Offer.Port, timeout.Token, request.Offer.IsSecure);
+                request.Offer.Address, request.Offer.Port, timeout.Token, request.Offer.IsSecure, authentication);
             await CompleteOutgoingDccSendAsync(request, outgoing, transport);
         }
         catch (OperationCanceledException) when (outgoing.Lifetime.IsCancellationRequested)
@@ -1505,6 +1642,7 @@ internal sealed partial class ClientApplication
             return CommandResult.Failure($"Usage: /dcc {(secure ? "schat" : "chat")} <nick> [--passive]");
         }
 
+        var peerHostmask = secure ? FindOutgoingSdccPeerHostmask(session, nickname) : null;
         DccChatListener? listener = null;
         DccRequest? request = null;
         try
@@ -1536,7 +1674,8 @@ internal sealed partial class ClientApplication
                 nickname,
                 new DccOffer(DccRequestType.Chat, null, address.ToString(), port, null, token, payload, secure),
                 DateTimeOffset.Now,
-                direction: DccRequestDirection.Outgoing);
+                direction: DccRequestDirection.Outgoing,
+                peerHostmask: peerHostmask);
             PendingDccChat? pending = null;
             if (listener is not null)
             {
@@ -1660,6 +1799,7 @@ internal sealed partial class ClientApplication
 
         try
         {
+            var authentication = CreateSdccAuthentication(request, pendingConnection.Lifetime.Token);
             using var timeout =
                 CancellationTokenSource.CreateLinkedTokenSource(pendingConnection.Lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -1668,7 +1808,8 @@ internal sealed partial class ClientApplication
                 request.Offer.Address,
                 request.Offer.Port,
                 timeout.Token,
-                request.Offer.IsSecure);
+                request.Offer.IsSecure,
+                authentication);
 
             if (!_dcc.Requests.TryTransition(
                     request.Id,
@@ -1733,7 +1874,8 @@ internal sealed partial class ClientApplication
     {
         try
         {
-            var transport = await pending.Listener.AcceptAsync(pending.Lifetime.Token);
+            var authentication = CreateSdccAuthentication(request, pending.Lifetime.Token);
+            var transport = await pending.Listener.AcceptAsync(pending.Lifetime.Token, authentication);
             if (!_dcc.Requests.TryTransition(request.Id, DccRequestState.Connected, null, out var connected))
             {
                 await transport.DisposeAsync();
@@ -1772,10 +1914,11 @@ internal sealed partial class ClientApplication
     {
         try
         {
+            var authentication = CreateSdccAuthentication(request, pending.Lifetime.Token);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(pending.Lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var transport = await DccChatTransport.ConnectAsync(
-                request.Offer.Address, request.Offer.Port, timeout.Token, request.Offer.IsSecure);
+                request.Offer.Address, request.Offer.Port, timeout.Token, request.Offer.IsSecure, authentication);
             if (!_dcc.Requests.TryTransition(request.Id, DccRequestState.Connected, null, out var connected))
             {
                 await transport.DisposeAsync();
@@ -1875,13 +2018,11 @@ internal sealed partial class ClientApplication
             return;
         }
         if (switchToBuffer) SwitchTo(session, buffer);
-        var secureDetails = transport.IsSecure
-            ? $" using {FormatTlsProtocol(transport.SecurityProtocol)}" +
-              (transport.PeerCertificateFingerprint is { } fingerprint
-                  ? $"; peer SHA-256 {fingerprint}"
-                  : string.Empty) +
-              "; encrypted, peer identity not verified"
-            : string.Empty;
+        var secureDetails = DccSecurityDetails(
+            transport.IsSecure,
+            transport.SecurityProtocol,
+            transport.PeerCertificateFingerprint,
+            transport.IsPeerAuthenticated);
         PublishDccChatStatus(request,
             $"DCC {DccProtocolName(request.Offer)} connected to {request.Sender} ({transport.RemoteAddress}){secureDetails}");
         PublishDccState(request,
@@ -1901,20 +2042,29 @@ internal sealed partial class ClientApplication
         DccSecurityDetails(
             transport.IsSecure,
             transport.SecurityProtocol,
-            transport.PeerCertificateFingerprint);
+            transport.PeerCertificateFingerprint,
+            transport.IsPeerAuthenticated);
 
     private static string DccSecurityDetails(DccFileSendTransport transport) =>
         DccSecurityDetails(
             transport.IsSecure,
             transport.SecurityProtocol,
-            transport.PeerCertificateFingerprint);
+            transport.PeerCertificateFingerprint,
+            transport.IsPeerAuthenticated);
 
-    private static string DccSecurityDetails(bool secure, string? protocol, string? fingerprint)
+    private static string DccSecurityDetails(
+        bool secure,
+        string? protocol,
+        string? fingerprint,
+        bool peerAuthenticated)
     {
         if (!secure) return string.Empty;
+
         return $" using {FormatTlsProtocol(protocol)}" +
             (fingerprint is null ? string.Empty : $"; peer SHA-256 {fingerprint}") +
-            "; encrypted, peer identity not verified";
+            (peerAuthenticated
+                ? "; peer identity verified"
+                : "; encrypted, peer identity not verified");
     }
 
     internal static string DccConnectionError(Exception exception)

@@ -15,6 +15,7 @@ public enum UserRole
     Protected = 1 << 5,
     Deop = 1 << 6,
     KickOnJoin = 1 << 7,
+    Sdcc = 1 << 8,
 }
 
 public sealed class UserRecord
@@ -26,6 +27,7 @@ public sealed class UserRecord
     private UserRole _roles;
     private string _comment;
     private DateTimeOffset _updatedAt;
+    private SdccPeerCertificate? _rememberedSdccCertificate;
 
     public UserRecord(
         UserRecordId id,
@@ -36,7 +38,8 @@ public sealed class UserRecord
         string? comment = null,
         IDictionary<string, string>? channelComments = null,
         DateTimeOffset? createdAt = null,
-        DateTimeOffset? updatedAt = null)
+        DateTimeOffset? updatedAt = null,
+        SdccPeerCertificate? rememberedSdccCertificate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(handle);
         Handle = handle.Trim();
@@ -53,6 +56,7 @@ public sealed class UserRecord
         _comment = comment?.Trim() ?? string.Empty;
         CreatedAt = createdAt ?? DateTimeOffset.UtcNow;
         _updatedAt = updatedAt ?? CreatedAt;
+        _rememberedSdccCertificate = rememberedSdccCertificate;
     }
 
     public UserRecordId Id { get; }
@@ -110,6 +114,17 @@ public sealed class UserRecord
             lock (_gate)
             {
                 return new Dictionary<string, string>(_channelComments, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    public SdccPeerCertificate? RememberedSdccCertificate
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _rememberedSdccCertificate;
             }
         }
     }
@@ -184,6 +199,11 @@ public sealed class UserRecord
         string? channel = null,
         IrcCaseMapping mapping = IrcCaseMapping.Rfc1459)
     {
+        if (channel is not null && (add | remove).HasFlag(UserRole.Sdcc))
+        {
+            throw new ArgumentException("The SDCC flag can only be changed globally.");
+        }
+
         lock (_gate)
         {
             if (channel is null)
@@ -198,6 +218,20 @@ public sealed class UserRecord
                 _channelRoles[key] = (current | add) & ~remove;
             }
 
+            Touch();
+        }
+    }
+
+    public void SetRememberedSdccCertificate(SdccPeerCertificate? certificate)
+    {
+        lock (_gate)
+        {
+            if (_rememberedSdccCertificate == certificate)
+            {
+                return;
+            }
+
+            _rememberedSdccCertificate = certificate;
             Touch();
         }
     }

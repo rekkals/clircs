@@ -48,5 +48,7 @@ internal sealed class ClientPreferences
     public DccPortRange DccPorts { get; set; } = DccPortRange.Random;
     public string DccDownloads { get; set; }
     public bool XdccAuto { get; set; }
+    public bool AuthSchat { get; set; }
+    public bool AuthSsend { get; set; }
     public BanmaskStyle BanmaskStyle { get; set; } = BanmaskStyle.Host;
 }

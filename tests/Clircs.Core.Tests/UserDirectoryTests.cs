@@ -25,7 +25,12 @@ internal static class UserDirectoryTests
         var profileId = NetworkProfileId.New();
         var store = new UserDirectoryStore(temporary.Path);
         var directory = new NetworkUserDirectory(profileId);
-        var alice = directory.Add("Alice", "*!user@example.test", UserRole.OperatorEligible);
+        var alice = directory.Add("Alice", "*!user@example.test", UserRole.OperatorEligible | UserRole.Sdcc);
+        var certificate = new SdccPeerCertificate(
+            "CN=Alice",
+            new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            new string('A', 64));
+        alice.SetRememberedSdccCertificate(certificate);
         alice.ChangeRoles(UserRole.AutoOp | UserRole.Protected, UserRole.None, "#[ops]");
         alice.SetComment("trusted operator");
         alice.SetComment("channel owner", "#[ops]");
@@ -39,6 +44,8 @@ internal static class UserDirectoryTests
         Assert.True(reloaded is not null);
         Assert.Equal(alice.Id, reloaded!.Id);
         Assert.Equal("*!user@example.test", reloaded.Hostmasks[0]);
+        Assert.True(reloaded.Roles.HasFlag(UserRole.Sdcc));
+        Assert.Equal(certificate, reloaded.RememberedSdccCertificate!);
         Assert.True(reloaded.EffectiveRoles("#{OPS}").HasFlag(UserRole.OperatorEligible));
         Assert.True(reloaded.EffectiveRoles("#{OPS}").HasFlag(UserRole.AutoOp));
         Assert.Equal("trusted operator", reloaded.Comment);
@@ -51,6 +58,12 @@ internal static class UserDirectoryTests
         Assert.Equal("Trouble", loaded.IgnoreEntries[0]);
         Assert.Equal("*!*user@*.example.test", loaded.IgnoreEntries[1]);
         Assert.Equal("repeat abuse", loaded.PolicyBans[0].Reason);
+        reloaded.SetRememberedSdccCertificate(null);
+        store.Save(loaded);
+
+        var afterForget = store.Load(profileId).Find("alice")!;
+        Assert.True(afterForget.Roles.HasFlag(UserRole.Sdcc));
+        Assert.True(afterForget.RememberedSdccCertificate is null);
     }
 
     private static void MatchingIsDeterministic()

@@ -19,7 +19,8 @@ public sealed class DccRequestRegistry
         DccOffer offer,
         DateTimeOffset now,
         TimeSpan? lifetime = null,
-        DccRequestDirection direction = DccRequestDirection.Incoming)
+        DccRequestDirection direction = DccRequestDirection.Incoming,
+        string? peerHostmask = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(network);
         ArgumentException.ThrowIfNullOrWhiteSpace(sender);
@@ -30,7 +31,10 @@ public sealed class DccRequestRegistry
         lock (_gate)
         {
             var request = new DccRequest(_nextId++, sessionId, network, sender, offer,
-                now, now.Add(duration), DccRequestState.Pending, Direction: direction);
+                now, now.Add(duration), DccRequestState.Pending, Direction: direction)
+            {
+                PeerHostmask = peerHostmask
+            };
             _requests.Add(request.Id, request);
             TrimUnsafe();
             return request;
@@ -45,7 +49,8 @@ public sealed class DccRequestRegistry
         DateTimeOffset now,
         IEqualityComparer<string> senderComparer,
         [NotNullWhen(true)] out DccRequest? request,
-        TimeSpan? lifetime = null)
+        TimeSpan? lifetime = null,
+        string? peerHostmask = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(network);
         ArgumentException.ThrowIfNullOrWhiteSpace(sender);
@@ -83,7 +88,10 @@ public sealed class DccRequestRegistry
                 offer,
                 now,
                 now.Add(duration),
-                DccRequestState.Pending);
+                DccRequestState.Pending)
+            {
+                PeerHostmask = peerHostmask
+            };
 
             _requests.Add(request.Id, request);
             TrimUnsafe();

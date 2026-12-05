@@ -14,6 +14,7 @@ public static class UserRoleParser
         ["friend"] = UserRole.Protected,
         ["deop"] = UserRole.Deop,
         ["kickonjoin"] = UserRole.KickOnJoin,
+        ["sdcc"] = UserRole.Sdcc,
     };
 
     public static (UserRole Add, UserRole Remove) ParseChanges(string changes)
@@ -55,6 +56,7 @@ public static class UserRoleParser
         if (roles.HasFlag(UserRole.Protected)) flags.Add('f');
         if (roles.HasFlag(UserRole.Deop)) flags.Add('d');
         if (roles.HasFlag(UserRole.KickOnJoin)) flags.Add('k');
+        if (roles.HasFlag(UserRole.Sdcc)) flags.Add('s');
 
         return flags.Count == 0 ? "none" : $"+{new string([.. flags])}";
     }
@@ -78,6 +80,7 @@ public static class UserRoleParser
                 'f' => UserRole.Protected,
                 'd' => UserRole.Deop,
                 'k' => UserRole.KickOnJoin,
+                's' => UserRole.Sdcc,
                 _ => throw new ArgumentException($"Unknown user flag '{letter}'.")
             };
         }

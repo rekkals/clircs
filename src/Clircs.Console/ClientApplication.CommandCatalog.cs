@@ -298,6 +298,7 @@ internal sealed partial class ClientApplication
                 "protection rules configured to exempt friends"),
             new("d", "Deop: automatically remove channel operator status"),
             new("k", "Kick: kick on join"),
+            new("s", "SDCC: eligible for certificate authentication (global only)"),
             new("Example", "/chattr alice +oa,-v #clircs")
         ],
         "ignore" =>
@@ -314,6 +315,7 @@ internal sealed partial class ClientApplication
             new("Secure chat", "/dcc schat <nick> [--passive]"),
             new("Send", "/dcc send <nick> <file> [--passive]"),
             new("Secure send", "/dcc ssend <nick> <file> [--passive]"),
+            new("Certificate", "/dcc cert [set <file.pfx>|clear|forget <handle>]"),
             new("View list", "/dcc list"),
             new("Show request", "/dcc show <id>"),
             new("Accept request", "/dcc accept <id>"),
@@ -361,7 +363,7 @@ internal sealed partial class ClientApplication
             new("On join", "onjoin.users, onjoin.topic, onjoin.created, onjoin.modes, onjoin.sync"),
             new("Status bar", "status.lagmeter, status.tls, status.bouncer, status.chanmodes, status.usermodes, status.totals"),
             new("Network", "usermodes, reconnect.network, reconnect.kill, reconnect.limit, floodcontrol"),
-            new("DCC", "dcc.address, dcc.ports, dcc.downloads, xdcc.auto"),
+            new("DCC", "dcc.address, dcc.ports, dcc.downloads, xdcc.auto, auth.schat, auth.ssend"),
             new("Routing", "who.output, whois.output, whowas.output, names.output, ctcp.output, notice.output, snotice.output, notify.output, wallops.output, invite.output, links.output, list.output, dns.output, callerid.output")
         ],
         "cprot" =>
@@ -852,6 +854,11 @@ internal sealed partial class ClientApplication
                 "/dcc ssend <nick> <file> [--passive]",
                 "Send a file using TLS-encrypted DCC",
                 "Ask the target to listen for the connection."),
+            "cert" => DccTypeHelp(
+                "cert",
+                "/dcc cert [set <file.pfx>|clear|forget <handle>]",
+                "Manage the local SDCC certificate or forget a peer certificate.",
+                null),
             "list" => DccTypeHelp("list", "/dcc list", "List active DCC requests and connections", null),
             "show" => DccTypeHelp("show", "/dcc show <id>", "Show one DCC request or connection", null),
             "accept" => DccTypeHelp("accept", "/dcc accept <id>", "Accept an incoming DCC request", null),
@@ -921,6 +928,8 @@ internal sealed partial class ClientApplication
             "dcc.ports" => ("[random|port|first-last]", "random", "Listening port or range used for outgoing active DCC connections.", string.Empty),
             "dcc.downloads" => ("[folder]", DefaultDccDownloadDirectory(_dataDirectory), "Folder used for received DCC files.", "/set dcc.downloads %USERPROFILE%\\Downloads"),
             "xdcc.auto" => ("[on|off]", "off", "Automatically accepts files requested through /xdcc.", string.Empty),
+            "auth.schat" => ("[on|off]", "off", "Requires certificate authentication for secure DCC chats.", string.Empty),
+            "auth.ssend" => ("[on|off]", "off", "Requires certificate authentication for secure DCC file transfers.", string.Empty),
             "showhosts" => ("[on|off]", "on", "Shows user@host on joins, parts, and quits.", string.Empty),
             "notice.output" =>
                 ("[active|status|window]", "active", "Selects the window used for notices from users.", string.Empty),
@@ -1005,6 +1014,8 @@ internal sealed partial class ClientApplication
         "dcc.ports" => _preferences.DccPorts.ToString(),
         "dcc.downloads" => _preferences.DccDownloads,
         "xdcc.auto" => _preferences.XdccAuto ? "on" : "off",
+        "auth.schat" => _preferences.AuthSchat ? "on" : "off",
+        "auth.ssend" => _preferences.AuthSsend ? "on" : "off",
         "showhosts" => _preferences.ShowHosts ? "on" : "off",
         _ when setting.EndsWith(".output", StringComparison.Ordinal) &&
             _outputRouting.TryGetDestination(setting[..^".output".Length], out var destination) =>

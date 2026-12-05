@@ -20,7 +20,7 @@ internal sealed class ConsolePresenter
         (ConsoleColor.White, ConsoleColor.DarkRed)
     ];
     private readonly object _consoleLock = new();
-    private readonly object _specialInputGate = new();
+    private readonly SemaphoreSlim _specialInputGate = new(1, 1);
     private bool _specialInputActive;
     private readonly StringBuilder _input = new();
     private readonly InputHistory _defaultInputHistory = new();
@@ -449,16 +449,32 @@ internal sealed class ConsolePresenter
         return ReadSpecialInput(prompt, maskInput: false);
     }
 
-    private string? ReadSpecialInput(string prompt, bool maskInput)
+    internal string? ReadPrompt(
+        string prompt,
+        PresentationBlock details,
+        CancellationToken cancellationToken)
+    {
+        if (!HasInteractiveConsole) return null;
+
+        return ReadSpecialInput(prompt, maskInput: false, cancellationToken, details);
+    }
+
+    private string? ReadSpecialInput(
+        string prompt,
+        bool maskInput,
+        CancellationToken cancellationToken = default,
+        PresentationBlock? details = null)
     {
         return WithSpecialInput(() =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!HasInteractiveConsole)
             {
                 Console.Write(prompt);
                 return Console.ReadLine();
             }
 
+            if (details is not null) Presentation(details);
             var value = new StringBuilder();
 
             lock (_consoleLock)
@@ -493,6 +509,7 @@ internal sealed class ConsolePresenter
 
                 lock (_consoleLock)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (_inputCancellationRequested)
                     {
                         return null;
@@ -557,13 +574,15 @@ internal sealed class ConsolePresenter
                     Thread.Sleep(25);
                 }
             }
-        });
+        }, cancellationToken);
     }
 
-    private string? WithSpecialInput(Func<string?> readInput)
+    private string? WithSpecialInput(Func<string?> readInput, CancellationToken cancellationToken)
     {
-        lock (_specialInputGate)
+        _specialInputGate.Wait(cancellationToken);
+        try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Action restoreInput;
 
             lock (_consoleLock)
@@ -635,6 +654,10 @@ internal sealed class ConsolePresenter
                     SetCursorVisibleUnsafe(_readingInput);
                 }
             }
+        }
+        finally
+        {
+            _specialInputGate.Release();
         }
     }
 

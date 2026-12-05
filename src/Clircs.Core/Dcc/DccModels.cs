@@ -54,4 +54,7 @@ public sealed record DccRequest(
     DateTimeOffset ExpiresAt,
     DccRequestState State,
     string? StateReason = null,
-    DccRequestDirection Direction = DccRequestDirection.Incoming);
+    DccRequestDirection Direction = DccRequestDirection.Incoming)
+{
+    public string? PeerHostmask { get; init; }
+}

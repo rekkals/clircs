@@ -39,17 +39,21 @@ public sealed class DccFileSendTransport : IAsyncDisposable
 
     public string? PeerCertificateFingerprint => _connection.PeerCertificateFingerprint;
 
+    public bool IsPeerAuthenticated => _connection.IsPeerAuthenticated;
+
     public static async ValueTask<DccFileSendTransport> ConnectAsync(
         string address,
         int port,
         CancellationToken cancellationToken = default,
-        bool secure = false)
+        bool secure = false,
+        DccCertificateAuthentication? authentication = null)
     {
+        authentication?.RequireSecureTransport(secure);
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
         return new DccFileSendTransport(
             secure
-                ? await TlsDccTransportConnection.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false)
+                ? await TlsDccTransportConnection.ConnectAsync(address, port, cancellationToken, authentication).ConfigureAwait(false)
                 : await TcpDccTransportConnection.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false));
     }
 
@@ -189,14 +193,15 @@ public sealed class DccFileSendListener : IAsyncDisposable
             $"No available DCC listening port was found in {ports}.", lastError);
     }
 
-    public async ValueTask<DccFileSendTransport> AcceptAsync(CancellationToken cancellationToken = default)
+    public async ValueTask<DccFileSendTransport> AcceptAsync(CancellationToken cancellationToken = default, DccCertificateAuthentication? authentication = null)
     {
+        authentication?.RequireSecureTransport(_secure);
         var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return new DccFileSendTransport(
                 _secure
-                    ? await TlsDccTransportConnection.FromAcceptedClientAsync(client, cancellationToken)
+                    ? await TlsDccTransportConnection.FromAcceptedClientAsync(client, cancellationToken, authentication)
                         .ConfigureAwait(false)
                     : TcpDccTransportConnection.FromAcceptedClient(client));
         }

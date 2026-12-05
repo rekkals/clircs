@@ -278,7 +278,9 @@ internal sealed partial class ClientApplication
                 new("dcc.address", _preferences.DccAddress),
                 new("dcc.ports", _preferences.DccPorts.ToString()),
                 new("dcc.downloads", _preferences.DccDownloads),
-                new("xdcc.auto", _preferences.XdccAuto ? "on" : "off")
+                new("xdcc.auto", _preferences.XdccAuto ? "on" : "off"),
+                new("auth.schat", _preferences.AuthSchat ? "on" : "off"),
+                new("auth.ssend", _preferences.AuthSsend ? "on" : "off")
             };
             fields.AddRange(OutputRoutingCoordinator.SettingOrder
                 .Where(_outputRouting.Supports)
@@ -560,6 +562,24 @@ internal sealed partial class ClientApplication
 
                 _preferences.XdccAuto = xdccAuto;
                 value = xdccAuto ? "on" : "off";
+                break;
+            case "auth.schat":
+            case "auth.ssend":
+                if (!TryParseOnOff(value, out var requireCertificate))
+                {
+                    return ValueTask.FromResult(CommandResult.Failure($"{setting} must be on or off."));
+                }
+
+                if (setting == "auth.schat")
+                {
+                    _preferences.AuthSchat = requireCertificate;
+                }
+                else
+                {
+                    _preferences.AuthSsend = requireCertificate;
+                }
+
+                value = requireCertificate ? "on" : "off";
                 break;
             case "who.output":
             case "whois.output":

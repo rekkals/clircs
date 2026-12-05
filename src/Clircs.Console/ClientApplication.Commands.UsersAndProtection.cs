@@ -1522,6 +1522,18 @@ internal sealed partial class ClientApplication
                 .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(pair => $"{pair.Key}: {UserRoleParser.FormatFlags(pair.Value)}"))));
         }
+        if (user.RememberedSdccCertificate is { } certificate)
+        {
+            var subject = TerminalTextSanitizer.Sanitize(certificate.Subject);
+            fields.Add(new PresentationField(
+                "SDCC certificate", string.IsNullOrWhiteSpace(subject) ? "no subject" : subject));
+            fields.Add(new PresentationField("Expires", $"{certificate.ValidUntil:u}"));
+            fields.Add(new PresentationField("SHA-256", FormatTlsFingerprint(certificate.Sha256Fingerprint)));
+        }
+        else if (user.Roles.HasFlag(UserRole.Sdcc))
+        {
+            fields.Add(new PresentationField("SDCC certificate", "none"));
+        }
         if (user.Comment.Length > 0) fields.Add(new PresentationField("Infoline", user.Comment));
         if (user.ChannelComments.Count > 0)
         {

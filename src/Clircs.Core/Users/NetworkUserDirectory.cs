@@ -84,7 +84,8 @@ public sealed class NetworkUserDirectory
                     user.Comment,
                     new Dictionary<string, string>(user.ChannelComments),
                     user.CreatedAt,
-                    user.UpdatedAt)),
+                    user.UpdatedAt,
+                    user.RememberedSdccCertificate)),
                 _policyBans.Select(ban => new PolicyBan(
                     ban.Id,
                     ban.Mask,
