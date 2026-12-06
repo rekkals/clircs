@@ -29,7 +29,8 @@ internal sealed record ProtectionScope(
 
 internal sealed record EffectiveChannelProtectionSettings(
     ChannelProtectionSettings Settings,
-    ProtectionScope Source);
+    ProtectionScope Source,
+    object Snapshot);
 
 internal sealed record EffectivePersonalProtectionSettings(
     PersonalProtectionSettings Settings,
@@ -47,7 +48,7 @@ internal sealed class ProtectionSettingsStore
     private readonly string _path;
     private readonly DurableFileWriter _files;
     private ProtectionDocument _document = new();
-    private ProtectionDocument _persistedDocument = new();
+    private volatile ProtectionDocument _persistedDocument = new();
 
     public ProtectionSettingsStore(string path, DurableFileWriter? files = null)
     {
@@ -88,9 +89,12 @@ internal sealed class ProtectionSettingsStore
                 source = new ProtectionScope(ProtectionScopeKind.Channel, networkId, channel);
             }
 
-            return new EffectiveChannelProtectionSettings(settings, source);
+            return new EffectiveChannelProtectionSettings(settings, source, _persistedDocument);
         }
     }
+
+    public bool IsCurrentSnapshot(object snapshot) =>
+        ReferenceEquals(_persistedDocument, snapshot);
 
     public EffectivePersonalProtectionSettings EffectivePersonal(string? networkId)
     {

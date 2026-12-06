@@ -30,25 +30,66 @@ internal sealed partial class ClientApplication
             SessionEventDispatchStage.WindowCompletion
         ]);
 
+    private readonly record struct QueuedSessionEvent(SessionEvent Event, ProtectionTarget? Target);
+
+    private readonly record struct ProtectionTarget(
+        ChannelState Channel,
+        ChannelMemberState Member,
+        string Nickname,
+        string? Username,
+        string? Host);
+
     private void QueueInboundSessionEvent(SessionEvent sessionEvent)
     {
-        if (_inboundSessionEvents.Enqueue(sessionEvent) == ResourceQueueWriteResult.CapacityExceeded)
+        var queued = new QueuedSessionEvent(sessionEvent, CaptureProtectionTarget(sessionEvent));
+        if (_inboundSessionEvents.Enqueue(queued) == ResourceQueueWriteResult.CapacityExceeded)
         {
             OpenInboundResourceCircuit(
                 sessionEvent.NetworkSessionId,
-                $"the pending IRC event backlog exceeded {InboundSessionEventPump<SessionEvent>.MaximumPendingItems:N0} entries");
+                $"the pending IRC event backlog exceeded {InboundSessionEventPump<QueuedSessionEvent>.MaximumPendingItems:N0} entries");
         }
     }
 
-    private void OnSessionEvents(IReadOnlyList<SessionEvent> sessionEvents) =>
+    private ProtectionTarget? CaptureProtectionTarget(SessionEvent sessionEvent)
+    {
+        if (sessionEvent.Fields is not { } fields ||
+            fields.GetValueOrDefault("replay") == "true" ||
+            fields.GetValueOrDefault("channel") is not { Length: > 0 } channelName)
+        {
+            return null;
+        }
+
+        var nickname = sessionEvent.Kind switch
+        {
+            SessionEventKind.Nick => fields.GetValueOrDefault("newNick"),
+            SessionEventKind.Part when fields.GetValueOrDefault("event") == "kick" =>
+                fields.GetValueOrDefault("actor"),
+            SessionEventKind.Mode => fields.GetValueOrDefault("actor"),
+            _ => fields.GetValueOrDefault("nick")
+        };
+
+        if (string.IsNullOrWhiteSpace(nickname) ||
+            FindSession(sessionEvent.NetworkSessionId) is not { } session ||
+            !session.State.TryGetChannel(channelName, out var channel) ||
+            channel is null ||
+            !channel.TryGetMember(nickname, out var member) ||
+            member is null)
+        {
+            return null;
+        }
+
+        return new ProtectionTarget(channel, member, nickname, member.Username, member.Host);
+    }
+
+    private void OnSessionEvents(IReadOnlyList<QueuedSessionEvent> sessionEvents) =>
         _applicationEvents.Dispatch(() => _presenter.RunEventBatch(() =>
         {
             Action<SessionEvent> publishToScripts = _scriptManager.Publish;
-            foreach (var sessionEvent in sessionEvents)
+            foreach (var queued in sessionEvents)
             {
                 try
                 {
-                    DispatchSessionEvent(sessionEvent, publishToScripts);
+                    DispatchSessionEvent(queued.Event, publishToScripts, queued.Target);
                 }
                 catch (Exception exception)
                 {
@@ -59,11 +100,18 @@ internal sealed partial class ClientApplication
 
     // Locally generated events use the same presentation path without making command
     // execution wait behind unrelated socket traffic already queued by a session.
-    private void OnSessionEvent(SessionEvent sessionEvent) => OnSessionEvents([sessionEvent]);
+    private void OnSessionEvent(SessionEvent sessionEvent) =>
+        OnSessionEvents([new QueuedSessionEvent(sessionEvent, null)]);
 
     internal void DispatchSessionEvent(
         SessionEvent sessionEvent,
-        Action<SessionEvent> publishToScripts)
+        Action<SessionEvent> publishToScripts) =>
+        DispatchSessionEvent(sessionEvent, publishToScripts, null);
+
+    private void DispatchSessionEvent(
+        SessionEvent sessionEvent,
+        Action<SessionEvent> publishToScripts,
+        ProtectionTarget? protectionTarget)
     {
         var scriptDelivery = sessionEvent.ScriptDelivery;
         var presentationEvent = scriptDelivery is null
@@ -72,7 +120,8 @@ internal sealed partial class ClientApplication
 
         var context = new SessionEventDispatchContext(presentationEvent, publishToScripts)
         {
-            SuppressScriptDelivery = scriptDelivery is not null
+            SuppressScriptDelivery = scriptDelivery is not null,
+            OriginalProtectionTarget = protectionTarget
         };
 
         foreach (var stage in SessionEventDispatchStages)
@@ -149,7 +198,7 @@ internal sealed partial class ClientApplication
     {
         if (!context.IsHighlightEcho && !context.IsReplay && !context.IsSelfMessage)
         {
-            HandleProtectionMonitoring(context.Event);
+            HandleProtectionMonitoring(context.Event, context.OriginalProtectionTarget);
             HandleAutomaticKickRejoin(context.Event);
         }
 
@@ -365,6 +414,7 @@ internal sealed partial class ClientApplication
         public bool IsHiddenChannelAnnouncement { get; set; }
         public bool SuppressNativePresentation { get; set; }
         public bool SuppressScriptDelivery { get; init; }
+        public ProtectionTarget? OriginalProtectionTarget { get; init; }
         public StoredWindowEvent Stored { get; set; }
         public IrcNetworkSession? EventSession { get; set; }
         public BufferState? EventBuffer { get; set; }

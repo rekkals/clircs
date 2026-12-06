@@ -13,7 +13,7 @@ namespace Clircs.ConsoleClient;
 // Owns live protection detection, evaluation, actions, and audit presentation.
 internal sealed partial class ClientApplication
 {
-    private void HandleProtectionMonitoring(SessionEvent sessionEvent)
+    private void HandleProtectionMonitoring(SessionEvent sessionEvent, ProtectionTarget? protectionTarget)
     {
         if (sessionEvent.Kind == SessionEventKind.Protection ||
             sessionEvent.Fields?.GetValueOrDefault("serverNotice") == "true" ||
@@ -52,9 +52,10 @@ internal sealed partial class ClientApplication
                 ? null
                 : IrcCaseFold.Fold(channel, session.State.CaseMapping);
 
-            var channelSettings = isPrivate
+            var effectiveChannel = isPrivate
                 ? null
-                : _protectionStore.EffectiveChannel(profileId, literalChannel, foldedChannel).Settings;
+                : _protectionStore.EffectiveChannel(profileId, literalChannel, foldedChannel);
+            var channelSettings = effectiveChannel?.Settings;
             var personalSettings = isPrivate
                 ? _protectionStore.EffectivePersonal(profileId).Settings
                 : null;
@@ -78,7 +79,8 @@ internal sealed partial class ClientApplication
                     fields,
                     channelSettings?.ExemptOperators ?? false,
                     personalSettings?.ExemptProtected ?? channelSettings!.ExemptProtected,
-                    item.Detector);
+                    item.Detector,
+                    out var directory);
                 var location = channel ?? "private messages";
                 var prefix =
                     $"{DetectorName(item.Detector)}: {actor} in {location} reached {detection.Count}/{detection.Rule.Threshold} " +
@@ -110,7 +112,7 @@ internal sealed partial class ClientApplication
                         item.Detector, actor, channel, null, isPrivate);
                     continue;
                 }
-                if (channel is null)
+                if (channel is null || protectionTarget is not { } target)
                 {
                     PublishProtectionAudit(session, $"{prefix}; SUPPRESSED - no channel target was available.",
                         item.Detector, actor, channel, "missing channel", isPrivate);
@@ -136,9 +138,11 @@ internal sealed partial class ClientApplication
                         session,
                         channel,
                         actor,
+                        target,
                         fields,
                         detection,
-                        channelSettings!,
+                        effectiveChannel!,
+                        directory,
                         prefix));
             }
         }
@@ -251,41 +255,63 @@ internal sealed partial class ClientApplication
         IrcNetworkSession session,
         string channelName,
         string actor,
+        ProtectionTarget originalTarget,
         IReadOnlyDictionary<string, string?> fields,
         ProtectionDetection detection,
-        ChannelProtectionSettings settings,
+        EffectiveChannelProtectionSettings effectiveSettings,
+        NetworkUserDirectory? directory,
         string auditPrefix)
     {
+        var settings = effectiveSettings.Settings;
         var detector = detection.Evidence.Detector;
         try
         {
-            if (FindSession(session.State.Id) is null ||
-                !session.State.TryGetChannel(channelName, out var channel) ||
-                !channel!.TryGetMember(session.CurrentNickname, out var self) ||
-                !HasOperatorPrivilege(session.Features, self!))
+            var targetNick = originalTarget.Nickname;
+            var comparer = new IrcNameComparer(session.State.CaseMapping);
+
+            (string Message, string Reason)? GetSuppression()
             {
-                PublishProtectionAudit(session,
-                    $"{auditPrefix}; SUPPRESSED - you are not an operator in {channelName}.",
-                    detector, actor, channelName, "client is not a channel operator", false);
-                return;
+                if (FindSession(session.State.Id) is null ||
+                    !session.State.TryGetChannel(channelName, out var channel) ||
+                    !channel!.TryGetMember(session.CurrentNickname, out var self) ||
+                    !HasOperatorPrivilege(session.Features, self!))
+                {
+                    return ($"you are not an operator in {channelName}", "client is not a channel operator");
+                }
+
+                if (comparer.Equals(targetNick, session.CurrentNickname) ||
+                    !ReferenceEquals(channel, originalTarget.Channel) ||
+                    !originalTarget.Channel.TryGetMember(targetNick, out var currentMember) ||
+                    !ReferenceEquals(currentMember, originalTarget.Member) ||
+                    originalTarget.Member.Username != originalTarget.Username ||
+                    originalTarget.Member.Host != originalTarget.Host)
+                {
+                    return ($"{targetNick} left or changed identity in {channelName}", "target left or changed identity");
+                }
+
+                if (!_protectionStore.IsCurrentSnapshot(effectiveSettings.Snapshot) ||
+                    (directory is not null && !_userAndChannelPolicy.IsCurrentDirectory(directory)))
+                {
+                    return ("protection settings or userlist changed", "protection settings or userlist changed");
+                }
+
+                return null;
             }
 
-            var targetNick = fields.GetValueOrDefault("newNick") ?? actor;
-            var comparer = new IrcNameComparer(session.State.CaseMapping);
-            if (comparer.Equals(targetNick, session.CurrentNickname) ||
-                !channel.TryGetMember(targetNick, out var target))
+            bool CanWrite() => GetSuppression() is null;
+
+            if (GetSuppression() is { } suppression)
             {
-                PublishProtectionAudit(session,
-                    $"{auditPrefix}; SUPPRESSED - {targetNick} is no longer in {channelName}.",
-                    detector, actor, channelName, "target is no longer present", false);
+                PublishProtectionAudit(session, $"{auditPrefix}; SUPPRESSED - {suppression.Message}.",
+                    detector, actor, channelName, suppression.Reason, false);
                 return;
             }
 
             string? banMask = null;
             if (settings.Action == ChannelProtectionAction.KickBan)
             {
-                var username = target!.Username ?? fields.GetValueOrDefault("username");
-                var host = target.Host ?? fields.GetValueOrDefault("host");
+                var username = originalTarget.Username ?? fields.GetValueOrDefault("username");
+                var host = originalTarget.Host ?? fields.GetValueOrDefault("host");
                 if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(host))
                 {
                     PublishProtectionAudit(session,
@@ -296,11 +322,16 @@ internal sealed partial class ClientApplication
                 banMask = BanmaskFormatter.Create(
                     new ChannelMemberState(targetNick, username, host),
                     _preferences.BanmaskStyle);
-                await session.SendAsync(
-                    "MODE",
-                    [channelName, "+b", banMask],
-                    IrcOutboundPriority.Automation,
-                    SessionWorkToken(session));
+                if (!await session.SendAutomationIfAsync(
+                        "MODE",
+                        [channelName, "+b", banMask],
+                        CanWrite,
+                        SessionWorkToken(session)))
+                {
+                    PublishProtectionAudit(session, $"{auditPrefix}; SUPPRESSED - protection conditions changed.",
+                        detector, actor, channelName, "protection conditions changed", false);
+                    return;
+                }
                 if (settings.BanSeconds > 0)
                 {
                     ScheduleTimedUnban(
@@ -312,11 +343,19 @@ internal sealed partial class ClientApplication
             }
 
             var reason = ProtectionKickReason(detection);
-            await session.SendAsync(
-                "KICK",
-                [channelName, targetNick, reason],
-                IrcOutboundPriority.Automation,
-                SessionWorkToken(session));
+            if (!await session.SendAutomationIfAsync(
+                    "KICK",
+                    [channelName, targetNick, reason],
+                    CanWrite,
+                    SessionWorkToken(session)))
+            {
+                var result = banMask is null
+                    ? "SUPPRESSED - kick skipped"
+                    : $"Ban {banMask} sent; kick skipped";
+                PublishProtectionAudit(session, $"{auditPrefix}; {result} because the protection conditions changed.",
+                    detector, actor, channelName, "protection conditions changed", false);
+                return;
+            }
             var action = settings.Action == ChannelProtectionAction.KickBan
                 ? $"KICKBAN sent to {targetNick} using {banMask}"
                 : $"KICK sent to {targetNick}";
@@ -427,8 +466,10 @@ internal sealed partial class ClientApplication
         IReadOnlyDictionary<string, string?> fields,
         bool exemptOperators,
         bool exemptProtected,
-        ProtectionDetector detector)
+        ProtectionDetector detector,
+        out NetworkUserDirectory? directory)
     {
+        directory = null;
         ChannelMemberState? member = null;
         if (channel is not null && session.State.TryGetChannel(channel, out var channelState))
         {
@@ -441,7 +482,7 @@ internal sealed partial class ClientApplication
         var username = fields.GetValueOrDefault("username") ?? member?.Username;
         var host = fields.GetValueOrDefault("host") ?? member?.Host;
         if (username is null || host is null || ProfileFor(session) is not { } profile) return null;
-        var directory = _userAndChannelPolicy.GetDirectory(
+        directory = _userAndChannelPolicy.GetDirectory(
             profile.Id,
             () => _userDirectoryStore.Load(profile.Id));
         var match = directory.Match($"{actor}!{username}@{host}", session.State.CaseMapping);

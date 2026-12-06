@@ -181,7 +181,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
     // terminal window as one transaction. WindowStateRegistry protects its own data.
     private readonly object _windowTransactionGate = new();
     private readonly SerializedEventDispatcher<Action> _applicationEvents;
-    private readonly InboundSessionEventPump<SessionEvent> _inboundSessionEvents;
+    private readonly InboundSessionEventPump<QueuedSessionEvent> _inboundSessionEvents;
     private readonly InboundResourceCircuitBreaker _inboundResourceCircuitBreaker = new();
     private readonly LiveNetworkSessionRegistry _liveSessions = new();
     private readonly WindowStateRegistry _windowStates = new();
@@ -205,7 +205,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         _recoveredRestore = recoveredRestore;
         _applicationWork = new SessionWorkTracker(_lifetime.Token);
         _applicationEvents = new SerializedEventDispatcher<Action>(action => action());
-        _inboundSessionEvents = new InboundSessionEventPump<SessionEvent>(
+        _inboundSessionEvents = new InboundSessionEventPump<QueuedSessionEvent>(
             OnSessionEvents,
             exception => LogUnexpectedApplicationWorkFailure("inbound IRC event delivery", exception));
         _commandExecution = new CommandExecutionCoordinator(_commands);
