@@ -318,7 +318,20 @@ internal sealed partial class ClientApplication
     private static string Prompt(BufferState? buffer)
     {
         var label = buffer?.Kind == BufferKind.Status ? "status" : buffer?.Name ?? "status";
-        return $"[{label}] ";
+        return $"[{SanitizeChromeText(label)}] ";
+    }
+
+    private static string SanitizeChromeText(string text)
+    {
+        foreach (var character in text)
+        {
+            if (char.IsControl(character) || TerminalTextSanitizer.IsBidirectionalControl(character))
+            {
+                return TerminalTextSanitizer.Sanitize(text).Replace('\t', ' ');
+            }
+        }
+
+        return text;
     }
 
     private IReadOnlyList<string> NicknameMatches(string prefix)
@@ -441,7 +454,7 @@ internal sealed partial class ClientApplication
             : null);
     }
 
-    private WindowChromeModel BuildWindowChrome(IrcNetworkSession? session, BufferState? buffer) =>
+    internal WindowChromeModel BuildWindowChrome(IrcNetworkSession? session, BufferState? buffer) =>
         new(BuildBufferHeader(session, buffer), BuildStatusBar(session, buffer), Prompt(buffer));
 
     private BufferHeaderModel BuildBufferHeader(IrcNetworkSession? session, BufferState? buffer)
@@ -564,6 +577,11 @@ internal sealed partial class ClientApplication
             {
                 fields.Insert(2, displayedNickname);
             }
+        }
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            fields[index] = SanitizeChromeText(fields[index]);
         }
 
         StatusWarning? warning = null;

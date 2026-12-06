@@ -87,6 +87,7 @@ internal static class ThemeTests
         suite.Add("preserved table columns stay visible without wrapping the viewport", PreservedTableColumnsDoNotWrap);
         suite.Add("status labels distinguish IRC and bouncer TLS", StatusLabelsDistinguishTlsHops);
         suite.Add("status bar visibility follows saved settings", StatusBarVisibilityFollowsSettingsAsync);
+        suite.Add("status bar and prompt filter terminal controls", WindowLabelsFilterTerminalControlsAsync);
         suite.Add("channel status totals use compact labels", ChannelStatusTotalsUseCompactLabels);
         suite.Add("client uptime formats elapsed time across unit boundaries", UptimeFormattingHandlesUnitBoundaries);
         suite.Add("raw IRC debug lines expose direction and visible control delimiters", RawDebugLinesAreReadable);
@@ -181,6 +182,30 @@ internal static class ThemeTests
                 application.SettingHelp("status.lagmeter")!.Fields!
                     .Single(field => field.Label == "Currently").Value);
         }
+    }
+
+    private static async ValueTask WindowLabelsFilterTerminalControlsAsync()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var application = new ClientApplication(temporary.Path);
+        await using var session = new IrcNetworkSession(
+            "TestNet",
+            new IrcConnectionOptions(
+                new IrcEndpoint("irc.example", 6667, false),
+                new IrcIdentity(["test"], "test", "Test User")),
+            new Clircs.Transport.TcpIrcTransportFactory());
+
+        session.Features.ObserveNetworkName("界\u001bNet");
+        session.State.SetServerName("irc.\u202eexample");
+        var buffer = session.State.GetOrCreateBuffer(BufferKind.Channel, "#界\t\u001btest");
+
+        var status = application.BuildWindowChrome(session, session.State.StatusBuffer);
+        var channel = application.BuildWindowChrome(session, buffer);
+
+        Assert.Equal("(1) 界Net[Lag:???]", status.Status.Fields[0]);
+        Assert.Equal("irc.example", status.Status.Fields[1]);
+        Assert.True(channel.Status.Fields.Contains("#界 test"));
+        Assert.Equal("[#界 test] ", channel.Prompt);
     }
 
     private static void ChannelStatusTotalsUseCompactLabels()
