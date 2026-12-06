@@ -69,14 +69,15 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
         await wait.ConfigureAwait(false);
     }
 
-    internal Task Enqueue(
+    internal Task<bool> Enqueue(
         ReadOnlyMemory<byte> bytes,
         IrcOutboundPriority priority,
         CancellationToken cancellationToken,
         bool cancelBeforeSend = false,
         Action? beforeWrite = null,
         Action? afterWrite = null,
-        BufferId? chatBufferId = null)
+        BufferId? chatBufferId = null,
+        Func<bool>? canWrite = null)
     {
         if (cancelBeforeSend) cancellationToken.ThrowIfCancellationRequested();
 
@@ -88,7 +89,8 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
                 cancelBeforeSend ? cancellationToken : default,
                 beforeWrite,
                 afterWrite,
-                chatBufferId)
+                chatBufferId,
+                canWrite)
                 ?? throw new InvalidOperationException(
                     priority == IrcOutboundPriority.Critical
                         ? "The critical send queue is full"
@@ -134,13 +136,14 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
     }
 
     // Call while holding _lifecycleGate.
-    private Task? TryEnqueueUnsafe(
+    private Task<bool>? TryEnqueueUnsafe(
         ReadOnlyMemory<byte> bytes,
         IrcOutboundPriority priority,
         CancellationToken beforeSendCancellation,
         Action? beforeWrite,
         Action? afterWrite,
-        BufferId? chatBufferId)
+        BufferId? chatBufferId,
+        Func<bool>? canWrite = null)
     {
         if (!_accepting)
         {
@@ -158,6 +161,7 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
         {
             Priority = priority,
             BeforeSendCancellation = beforeSendCancellation,
+            CanWrite = canWrite,
             BeforeWrite = beforeWrite,
             AfterWrite = afterWrite,
             ChatBufferId = chatBufferId
@@ -274,6 +278,16 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
                 try
                 {
                     item.BeforeSendCancellation.ThrowIfCancellationRequested();
+                    if (item.CanWrite is { } canWrite)
+                    {
+                        if (!canWrite())
+                        {
+                            item.Completion.TrySetResult(false);
+                            continue;
+                        }
+
+                        item.BeforeSendCancellation.ThrowIfCancellationRequested();
+                    }
 
                     // Once writing starts, finish the line even if its request is canceled.
                     writeStarted = true;
@@ -291,12 +305,13 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
                 catch (Exception exception)
                 {
                     item.Completion.TrySetException(exception);
-                    throw;
+                    if (writeStarted) throw;
+                    continue;
                 }
                 try
                 {
                     item.AfterWrite?.Invoke();
-                    item.Completion.TrySetResult();
+                    item.Completion.TrySetResult(true);
                 }
                 catch (Exception exception)
                 {
@@ -442,11 +457,13 @@ internal sealed class IrcOutboundScheduler : IAsyncDisposable
 
     private sealed record OutboundItem(byte[] Bytes)
     {
-        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IrcOutboundPriority Priority { get; init; }
 
         public CancellationToken BeforeSendCancellation { get; init; }
+
+        public Func<bool>? CanWrite { get; init; }
 
         public Action? BeforeWrite { get; init; }
 

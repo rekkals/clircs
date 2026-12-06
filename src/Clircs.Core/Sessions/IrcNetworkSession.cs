@@ -319,6 +319,13 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             cancelBeforeSend: cancelBeforeSend);
     }
 
+    public ValueTask<bool> SendAutomationIfAsync(
+        string command,
+        IReadOnlyList<string> parameters,
+        Func<bool> canWrite,
+        CancellationToken cancellationToken) =>
+        _connection.SendAutomationIfAsync(command, parameters, canWrite, cancellationToken);
+
     public async ValueTask SendModeQueryAsync(
         string channelName,
         Guid requestId,

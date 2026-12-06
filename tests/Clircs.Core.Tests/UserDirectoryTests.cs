@@ -204,7 +204,7 @@ internal static class UserDirectoryTests
         Assert.Equal("{broken", File.ReadAllText(path));
     }
 
-    private sealed class TemporaryDirectory : IDisposable
+    internal sealed class TemporaryDirectory : IDisposable
     {
         public TemporaryDirectory()
         {

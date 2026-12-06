@@ -1,8 +1,12 @@
 using System.Text;
 using System.Threading.Channels;
+using Clircs.ConsoleClient;
+using Clircs.Identity;
+using Clircs.Infrastructure;
 using Clircs.Networking;
 using Clircs.Protocol;
 using Clircs.Sessions;
+using Clircs.Users;
 
 namespace Clircs.Core.Tests;
 
@@ -21,6 +25,7 @@ internal static class CapabilityNegotiationTests
         suite.Add("CAP NAK discards partial ACK and later stray ACK", NakDiscardsPartialAckAsync);
         suite.Add("CAP NAK listing one capability rejects the entire request", NakSubsetRejectsWholeRequestAsync);
         suite.Add("incoming chat continues while an automatic MODE write is pending", IncomingChatDoesNotWaitForAutomaticModeAsync);
+        suite.Add("queued join policies skip a stale member and send the rest", QueuedJoinPoliciesSkipStaleMemberAsync);
         suite.Add("servers without CAP support complete ordinary registration", UnsupportedCapabilityNegotiationIsNonfatalAsync);
         suite.Add("CAP NEW can enable supported capabilities after registration", NewCapabilitiesAreRequestedAsync);
         suite.Add("server-time timestamps require capability acknowledgement", NegotiatedServerTimeControlsTimestampsAsync);
@@ -298,6 +303,62 @@ internal static class CapabilityNegotiationTests
         }
 
         await DisconnectAsync(session, transport, timeout.Token);
+    }
+
+    private static async ValueTask QueuedJoinPoliciesSkipStaleMemberAsync()
+    {
+        using var temporary = new UserDirectoryTests.TemporaryDirectory();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = new ScriptedTransport((line, cancellationToken) => line == "PING policy-test"
+            ? release.Task.WaitAsync(cancellationToken)
+            : Task.CompletedTask);
+        var session = Session(transport);
+        var profile = new NetworkProfile(
+            NetworkProfileId.New(), "TestNet", [session.Options.Endpoint], session.Options.Identity);
+        new NetworkProfileStore(Path.Combine(temporary.Path, "networks.toml")).Add(profile);
+        var users = new NetworkUserDirectory(profile.Id);
+        const UserRole autoOp = UserRole.OperatorEligible | UserRole.AutoOp;
+        users.Add("Alice", "Alice!test@example.test", autoOp);
+        users.Add("Bob", "Bob!test@example.test", autoOp);
+        new UserDirectoryStore(Path.Combine(temporary.Path, "users")).Save(users);
+
+        await using var application = new ClientApplication(temporary.Path);
+        application.RegisterSession(session, session.Options, profile.Id);
+        session.SetFloodControlEnabled(false);
+        var connecting = session.ConnectAsync(token).AsTask();
+        await AssertRegistrationStartAsync(transport, token);
+        transport.Receive(":server 421 TestNick CAP :Unknown command");
+        transport.Receive(":server 001 TestNick :Welcome");
+        await connecting;
+
+        var channel = session.State.GetOrCreateChannel("#test");
+        channel.NamesSynchronized = true;
+        channel.WhoSynchronized = true;
+        channel.SetMemberPrefix(session.CurrentNickname, 'o', adding: true);
+        var alice = channel.GetOrAddMember("Alice", "test", "example.test");
+        var bob = channel.GetOrAddMember("Bob", "test", "example.test");
+
+        try
+        {
+            var holding = session.SendAsync("PING", ["policy-test"], cancellationToken: token).AsTask();
+            Assert.Equal("PING policy-test", await transport.NextSentAsync(token));
+
+            var policies = application.ApplyUserPoliciesAsync(session, channel, [("Alice", alice), ("Bob", bob)]);
+            Assert.False(policies.IsCompleted);
+            Assert.True(channel.RemoveMember("Alice"));
+            channel.GetOrAddMember("Alice", "test", "example.test");
+
+            release.TrySetResult();
+            await Task.WhenAll(holding, policies).WaitAsync(token);
+            Assert.Equal("MODE #test +o Bob", await transport.NextSentAsync(token));
+            Assert.False(transport.HasPendingSentLines);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 
     private static async ValueTask UnsupportedCapabilityNegotiationIsNonfatalAsync()

@@ -47,6 +47,14 @@ internal sealed class UserAndChannelPolicyCoordinator
         DateTimeOffset expiresAt) =>
         _userActionReservations.TryReserve(sessionId, actionKey, now, expiresAt);
 
+    public bool HasUserActionReservation(NetworkSessionId sessionId, string actionKey, DateTimeOffset now) =>
+        _userActionReservations.Contains(sessionId, actionKey, now);
+
+    public bool IsCurrentDirectory(NetworkUserDirectory directory)
+    {
+        lock (_gate) return ReferenceEquals(_directories.GetValueOrDefault(directory.NetworkProfileId), directory);
+    }
+
     public NetworkUserDirectory GetDirectory(
         NetworkProfileId profileId,
         Func<NetworkUserDirectory> load)

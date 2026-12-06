@@ -1,16 +1,16 @@
-using System.Diagnostics;
-using System.Globalization;
-using System.Net.Sockets;
-using Clircs.Infrastructure;
 using Clircs.Commands;
 using Clircs.Dcc;
 using Clircs.Identity;
+using Clircs.Infrastructure;
 using Clircs.Networking;
 using Clircs.Protocol;
 using Clircs.Sessions;
 using Clircs.State;
 using Clircs.Transport;
 using Clircs.Users;
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Sockets;
 
 namespace Clircs.ConsoleClient;
 
@@ -979,10 +979,11 @@ internal sealed partial class ClientApplication
         }
 
         ReportJoinSynchronization(session, channel);
+        var members = channel.Members.Select(member => (member.Nickname, Member: member)).ToArray();
         StartSessionWork(
             session,
             "channel user policies",
-            () => ApplyUserPoliciesAsync(session, channel, channel.Members));
+            () => ApplyUserPoliciesAsync(session, channel, members));
         var reportClones = _preferences.CloneDetection &&
             _channelSynchronization.TryReportCloneSummary(key);
         if (reportClones) PublishCloneSummary(session, channel);
@@ -1117,11 +1118,13 @@ internal sealed partial class ClientApplication
         }
         if (channel.NamesSynchronized)
         {
+            var nickname = member.Nickname;
             StartSessionWork(
                 session,
                 "joined-user policies",
-                () => ApplyUserPoliciesAsync(session, channel, [member]));
+                () => ApplyUserPoliciesAsync(session, channel, [(nickname, member)]));
         }
+
         if (_preferences.AnnounceUserInfoOnJoin && !new IrcNameComparer(session.State.CaseMapping).Equals(member.Nickname, session.CurrentNickname))
         {
             StartSessionWork(
@@ -1171,10 +1174,10 @@ internal sealed partial class ClientApplication
         }
     }
 
-    private async Task ApplyUserPoliciesAsync(
+    internal async Task ApplyUserPoliciesAsync(
         IrcNetworkSession session,
         ChannelState channel,
-        IEnumerable<ChannelMemberState> members)
+        IEnumerable<(string Nickname, ChannelMemberState Member)> members)
     {
         var policyGate = UserPolicyGate(session, channel.Name);
         var entered = false;
@@ -1185,6 +1188,8 @@ internal sealed partial class ClientApplication
             entered = true;
             var profile = ProfileFor(session);
             if (profile is null || !channel.NamesSynchronized || !channel.WhoSynchronized ||
+                !session.State.TryGetChannel(channel.Name, out var currentChannel) ||
+                !ReferenceEquals(channel, currentChannel) ||
                 !channel.TryGetMember(session.CurrentNickname, out var self) ||
                 !HasOperatorPrivilege(session.Features, self!))
             {
@@ -1212,57 +1217,102 @@ internal sealed partial class ClientApplication
             }
 
             var comparer = new IrcNameComparer(session.State.CaseMapping);
+            var targets = new Dictionary<string, (ChannelMemberState Member, string Mask)>(comparer);
             var op = new List<string>();
             var voice = new List<string>();
             var deop = new List<string>();
             var kick = new List<string>();
-            foreach (var member in members)
+            foreach (var (nickname, member) in members)
             {
-                if (comparer.Equals(member.Nickname, session.CurrentNickname) || member.FullMask is null)
+                if (comparer.Equals(nickname, session.CurrentNickname) ||
+                    !channel.TryGetMember(nickname, out var currentMember) ||
+                    !ReferenceEquals(member, currentMember) ||
+                    member.FullMask is not { } mask)
                 {
                     continue;
                 }
 
-                var match = directory.Match(member.FullMask, session.State.CaseMapping);
+                var match = directory.Match(mask, session.State.CaseMapping);
+
                 if (match.Conflict)
                 {
                     PublishStatus(session, SessionEventKind.Error,
-                        $"User policy conflict for {member.FullMask}: {string.Join(", ", match.Candidates.Select(user => user.Handle))}");
+                        $"User policy conflict for {mask}: {string.Join(", ", match.Candidates.Select(user => user.Handle))}");
                     continue;
                 }
 
-                var roles = match.User?.EffectiveRoles(channel.Name, session.State.CaseMapping) ?? UserRole.None;
+                if (match.User is not { } user) continue;
+
+                targets[nickname] = (member, mask);
+                var roles = user.EffectiveRoles(channel.Name, session.State.CaseMapping);
                 if (roles.HasFlag(UserRole.OperatorEligible) && roles.HasFlag(UserRole.AutoOp) && !member.PrefixModes.Contains('o'))
                 {
-                    if (ReserveUserPolicyAction(session, channel.Name, "+o", member.Nickname)) op.Add(member.Nickname);
+                    op.Add(nickname);
                 }
 
                 if (roles.HasFlag(UserRole.AutoVoice) && !member.PrefixModes.Contains('v'))
                 {
-                    if (ReserveUserPolicyAction(session, channel.Name, "+v", member.Nickname)) voice.Add(member.Nickname);
+                    voice.Add(nickname);
                 }
 
                 if (!roles.HasFlag(UserRole.Protected) && roles.HasFlag(UserRole.Deop) && member.PrefixModes.Contains('o'))
                 {
-                    if (ReserveUserPolicyAction(session, channel.Name, "-o", member.Nickname)) deop.Add(member.Nickname);
+                    deop.Add(nickname);
                 }
 
                 if (!roles.HasFlag(UserRole.Protected) && roles.HasFlag(UserRole.KickOnJoin))
                 {
-                    if (ReserveUserPolicyAction(session, channel.Name, "kick", member.Nickname)) kick.Add(member.Nickname);
+                    kick.Add(nickname);
                 }
             }
 
-            await SendModeBatchesAsync(session, channel, 'o', true, op, sessionToken, IrcOutboundPriority.Automation);
-            await SendModeBatchesAsync(session, channel, 'v', true, voice, sessionToken, IrcOutboundPriority.Automation);
-            await SendModeBatchesAsync(session, channel, 'o', false, deop, sessionToken, IrcOutboundPriority.Automation);
-            foreach (var nickname in kick)
+            await SendModesAsync('o', true, op);
+            await SendModesAsync('v', true, voice);
+            await SendModesAsync('o', false, deop);
+            foreach (var nickname in kick.Where(nickname => CanQueue("kick", nickname)))
             {
-                await session.SendAsync(
-                    "KICK",
-                    [channel.Name, nickname, "User policy"],
-                    IrcOutboundPriority.Automation,
-                    sessionToken);
+                await SendActionAsync("KICK", [channel.Name, nickname, "User policy"], "kick", [nickname]);
+            }
+
+            bool CanQueue(string action, string nickname) =>
+                !_userAndChannelPolicy.HasUserActionReservation(session.State.Id,
+                    UserPolicyActionKey(session, channel.Name, action, nickname), DateTimeOffset.UtcNow);
+
+            async Task<bool> SendActionAsync(
+                string command, string[] parameters, string action, IReadOnlyList<string> nicknames)
+            {
+                bool CanWrite() =>
+                    session.State.TryGetChannel(channel.Name, out var liveChannel) &&
+                    ReferenceEquals(channel, liveChannel) &&
+                    channel.TryGetMember(session.CurrentNickname, out var currentSelf) &&
+                    HasOperatorPrivilege(session.Features, currentSelf!) &&
+                    ProfileFor(session)?.Id == directory.NetworkProfileId &&
+                    _userAndChannelPolicy.IsCurrentDirectory(directory) &&
+                    nicknames.All(nickname => targets.TryGetValue(nickname, out var target) &&
+                        channel.TryGetMember(nickname, out var current) &&
+                        ReferenceEquals(target.Member, current) && target.Member.FullMask == target.Mask);
+
+                if (!CanWrite() || !await session.SendAutomationIfAsync(command, parameters, CanWrite, sessionToken))
+                    return false;
+
+                foreach (var nickname in nicknames) ReserveUserPolicyAction(session, channel.Name, action, nickname);
+                return true;
+            }
+
+            async Task SendModesAsync(char mode, bool adding, List<string> nicknames)
+            {
+                var action = $"{(adding ? '+' : '-')}{mode}";
+                var batches = ChannelModeBatcher.Create(
+                    mode, adding, nicknames.Where(nickname => CanQueue(action, nickname)),
+                    session.Features.ModesPerCommand);
+                foreach (var batch in batches)
+                {
+                    if (await SendActionAsync("MODE", [channel.Name, batch.ModeString, .. batch.Targets],
+                            action, batch.Targets) || batch.Targets.Count == 1) continue;
+
+                    foreach (var nickname in batch.Targets)
+                        await SendActionAsync("MODE", [channel.Name, action, nickname], action, [nickname]);
+                }
             }
 
             if (appliedBans > 0)
@@ -1293,17 +1343,19 @@ internal sealed partial class ClientApplication
 
     private bool ReserveUserPolicyAction(IrcNetworkSession session, string channel, string action, string target)
     {
-        var mapping = session.State.CaseMapping;
-        var key = string.Join('\0',
-            IrcCaseFold.Fold(channel, mapping),
-            action,
-            IrcCaseFold.Fold(target, mapping));
+        var key = UserPolicyActionKey(session, channel, action, target);
         var now = DateTimeOffset.UtcNow;
         return _userAndChannelPolicy.TryReserveUserAction(
             session.State.Id,
             key,
             now,
             now.AddSeconds(5));
+    }
+
+    private static string UserPolicyActionKey(IrcNetworkSession session, string channel, string action, string target)
+    {
+        var mapping = session.State.CaseMapping;
+        return string.Join('\0', IrcCaseFold.Fold(channel, mapping), action, IrcCaseFold.Fold(target, mapping));
     }
 
     private static bool PolicyAppliesToChannel(PolicyBan ban, string channel, IrcCaseMapping mapping)

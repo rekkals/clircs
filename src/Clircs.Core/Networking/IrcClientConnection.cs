@@ -176,6 +176,24 @@ public sealed class IrcClientConnection : IAsyncDisposable
         RaiseWireLine(IrcWireDirection.Sent, IrcTextEncoding.Decode(line.AsSpan(0, line.Length - 2)));
     }
 
+    internal async ValueTask<bool> SendAutomationIfAsync(
+        string command,
+        IReadOnlyList<string> parameters,
+        Func<bool> canWrite,
+        CancellationToken cancellationToken)
+    {
+        var outbound = _outbound ?? throw new InvalidOperationException("Not connected to a server.");
+        var line = IrcLineBuilder.Build(command, parameters.ToArray());
+        if (!await outbound.Enqueue(line, IrcOutboundPriority.Automation, cancellationToken,
+                cancelBeforeSend: true, canWrite: canWrite).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        RaiseWireLine(IrcWireDirection.Sent, IrcTextEncoding.Decode(line.AsSpan(0, line.Length - 2)));
+        return true;
+    }
+
     internal CancellationToken? CaptureOnlineConnectionToken()
     {
         var lifetime = _connectionLifetime;
