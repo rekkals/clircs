@@ -2,19 +2,27 @@ using System.Text.Json;
 
 namespace Clircs.ConsoleClient;
 
-internal sealed record DccDownloadIdentity(string Network, string Sender, long ExpectedBytes);
+internal enum DccDownloadSecurityMode
+{
+    Plain = 1,
+    Encrypted,
+    Authenticated
+}
+
+internal sealed record DccDownloadIdentity(
+    string Network,
+    string Peer,
+    long ExpectedBytes,
+    DccDownloadSecurityMode SecurityMode);
 
 internal sealed record DccDownloadMetadata(
-    string Network,
-    string Sender,
-    long ExpectedBytes,
-    string OfferedFilename);
+    string OfferedFilename,
+    DccDownloadIdentity Identity);
 
 internal sealed record DccDownloadTarget(
     string OfferedFilename,
     string NormalizedFilename,
     string PartialPath,
-    string FinalPath,
     long InitialOffset = 0)
 {
     public bool IsResume => InitialOffset > 0;
@@ -24,10 +32,13 @@ internal sealed class DccDownloadStore
 {
     private readonly string _root;
 
+    private readonly string _partialRoot;
+
     public DccDownloadStore(string root)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         _root = Path.GetFullPath(root);
+        _partialRoot = Path.Combine(_root, ".clircs-partials");
     }
 
     public string Root => _root;
@@ -38,66 +49,33 @@ internal sealed class DccDownloadStore
     {
         if (!DccFilenamePolicy.TryAssess(offeredFilename, out var assessment))
         {
-            throw new ArgumentException(
-                "The DCC filename is unsafe.",
-                nameof(offeredFilename));
+            throw new ArgumentException("The DCC filename is unsafe.", nameof(offeredFilename));
         }
 
-        var normalizedFilename = assessment.LocalFilename;
-        Directory.CreateDirectory(_root);
-
-        for (var suffix = 0; suffix < 10_000; suffix++)
+        Directory.CreateDirectory(_partialRoot);
+        var partial = Path.Combine(_partialRoot, $"{Guid.NewGuid():N}.clircs-part");
+        using (File.Open(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
-            var final = CandidatePath(normalizedFilename, suffix);
-            var partial = final + ".clircs-part";
+        }
 
-            if (File.Exists(final))
-            {
-                continue;
-            }
-
+        var target = new DccDownloadTarget(offeredFilename, assessment.LocalFilename, partial);
+        if (identity is not null)
+        {
             try
             {
-                using var stream = new FileStream(
-                    partial,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None);
-
-                var target = new DccDownloadTarget(
-                    offeredFilename,
-                    normalizedFilename,
-                    partial,
-                    final);
-
-                if (identity is not null)
-                {
-                    try
-                    {
-                        WriteMetadata(target, identity);
-                    }
-                    catch
-                    {
-                        Discard(target);
-                        throw;
-                    }
-                }
-
-                return target;
+                WriteMetadata(target, identity);
             }
-            catch (IOException) when (File.Exists(partial))
+            catch
             {
+                Discard(target);
+                throw;
             }
         }
 
-        throw new IOException("Unable to allocate a temporary DCC download file.");
+        return target;
     }
 
-    public DccDownloadTarget? FindResumeTarget(
-        string offeredFilename,
-        long expectedBytes,
-        string network,
-        string sender)
+    public DccDownloadTarget? FindResumeTarget(string offeredFilename, DccDownloadIdentity identity)
     {
         if (!DccFilenamePolicy.TryAssess(offeredFilename, out var assessment))
         {
@@ -106,24 +84,18 @@ internal sealed class DccDownloadStore
                 nameof(offeredFilename));
         }
 
-        if (expectedBytes <= 0)
+        if (identity.ExpectedBytes <= 0)
         {
             return null;
         }
 
-        Directory.CreateDirectory(_root);
+        if (!Directory.Exists(_partialRoot)) return null;
 
         return Directory.EnumerateFiles(
-                _root,
+                _partialRoot,
                 "*.clircs-part",
                 SearchOption.TopDirectoryOnly)
-            .Select(path => ResumeCandidate(
-                path,
-                offeredFilename,
-                assessment.LocalFilename,
-                expectedBytes,
-                network,
-                sender))
+            .Select(path => ResumeCandidate(path, offeredFilename, assessment.LocalFilename, identity))
             .Where(target => target is not null)
             .Cast<DccDownloadTarget>()
             .OrderByDescending(target => target.InitialOffset)
@@ -131,14 +103,8 @@ internal sealed class DccDownloadStore
             .FirstOrDefault();
     }
 
-    public FileStream OpenPartial(DccDownloadTarget target)
+    public FileStream OpenPartial(DccDownloadTarget target, DccDownloadIdentity? identity = null)
     {
-        if (target.IsResume)
-        {
-            var actualLength = new FileInfo(target.PartialPath).Length;
-            if (actualLength != target.InitialOffset)
-                throw new IOException("The partial DCC download changed after it was selected for resume");
-        }
         var stream = new FileStream(
             target.PartialPath,
             target.IsResume ? FileMode.Open : FileMode.Truncate,
@@ -146,33 +112,47 @@ internal sealed class DccDownloadStore
             FileShare.Read,
             64 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (target.IsResume) stream.Seek(target.InitialOffset, SeekOrigin.Begin);
-        return stream;
+
+        if (!target.IsResume) return stream;
+
+        try
+        {
+            if (identity is null ||
+                !string.Equals(Path.GetDirectoryName(target.PartialPath), _partialRoot, StringComparison.OrdinalIgnoreCase) ||
+                !MatchesMetadata(target.PartialPath, target.OfferedFilename, identity) ||
+                stream.Length != target.InitialOffset)
+            {
+                throw new IOException("The partial DCC download no longer matches this resume request.");
+            }
+
+            stream.Seek(target.InitialOffset, SeekOrigin.Begin);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     public string Complete(DccDownloadTarget target)
     {
-        if (string.Equals(target.PartialPath, target.FinalPath, StringComparison.OrdinalIgnoreCase))
-            return target.FinalPath;
-        if (!File.Exists(target.FinalPath))
-        {
-            File.Move(target.PartialPath, target.FinalPath, overwrite: false);
-            DeleteMetadata(target);
-            return target.FinalPath;
-        }
         for (var suffix = 0; suffix < 10_000; suffix++)
         {
             var candidate = CandidatePath(target.NormalizedFilename, suffix);
+            if (Directory.Exists(candidate)) continue;
+
             try
             {
                 File.Move(target.PartialPath, candidate, overwrite: false);
                 DeleteMetadata(target);
                 return candidate;
             }
-            catch (IOException) when (File.Exists(candidate))
+            catch (IOException) when (File.Exists(candidate) || Directory.Exists(candidate))
             {
             }
         }
+
         throw new IOException("Unable to choose an unused name for the received DCC file.");
     }
 
@@ -215,51 +195,38 @@ internal sealed class DccDownloadStore
         string path,
         string offeredFilename,
         string normalizedFilename,
-        long expectedBytes,
-        string network,
-        string sender)
+        DccDownloadIdentity identity)
     {
         var length = new FileInfo(path).Length;
-
-        if (length <= 0 || length >= expectedBytes)
+        if (length <= 0 || length >= identity.ExpectedBytes)
         {
             return null;
         }
 
-        if (!TryReadMetadata(path, out var metadata) ||
-            metadata is null ||
-            metadata.ExpectedBytes != expectedBytes ||
-            !metadata.Network.Equals(network, StringComparison.OrdinalIgnoreCase) ||
-            !metadata.Sender.Equals(sender, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(
-                metadata.OfferedFilename,
-                offeredFilename,
-                StringComparison.Ordinal))
+        if (!MatchesMetadata(path, offeredFilename, identity))
         {
             return null;
         }
 
-        var final = path[..^".clircs-part".Length];
-
-        return new DccDownloadTarget(
-            offeredFilename,
-            normalizedFilename,
-            path,
-            final,
-            length);
+        return new DccDownloadTarget(offeredFilename, normalizedFilename, path, length);
     }
+
+    private static bool MatchesMetadata(
+        string path,
+        string offeredFilename,
+        DccDownloadIdentity identity) =>
+        TryReadMetadata(path, out var metadata) &&
+        metadata is not null &&
+        metadata.Identity == identity &&
+        string.Equals(metadata.OfferedFilename, offeredFilename, StringComparison.Ordinal);
 
     private static string MetadataPath(DccDownloadTarget target) => target.PartialPath + ".json";
 
-    private static void WriteMetadata(
+    internal static void WriteMetadata(
         DccDownloadTarget target,
         DccDownloadIdentity identity)
     {
-        var metadata = new DccDownloadMetadata(
-            identity.Network,
-            identity.Sender,
-            identity.ExpectedBytes,
-            target.OfferedFilename);
+        var metadata = new DccDownloadMetadata(target.OfferedFilename, identity);
 
         File.WriteAllText(
             MetadataPath(target),

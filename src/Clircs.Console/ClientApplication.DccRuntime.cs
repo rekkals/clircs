@@ -154,15 +154,28 @@ internal sealed partial class ClientApplication
         return (directory, user);
     }
 
-    private DccCertificateAuthentication? CreateSdccAuthentication(DccRequest request, CancellationToken requestCancellationToken)
+    private bool RequiresSdccCertificate(DccRequest request) =>
+        request.Offer.IsSecure &&
+        (request.Offer.Type == DccRequestType.Chat ? _preferences.AuthSchat : _preferences.AuthSsend);
+
+    private DccCertificateAuthentication? CreateSdccAuthentication(
+        DccRequest request,
+        CancellationToken requestCancellationToken) =>
+        CreateSdccAuthentication(request, requestCancellationToken, out _);
+
+    private DccCertificateAuthentication? CreateSdccAuthentication(
+        DccRequest request,
+        CancellationToken requestCancellationToken,
+        out (NetworkProfileId ProfileId, UserRecordId UserId)? authenticatedPeer)
     {
-        var requiresCertificate = request.Offer.IsSecure &&
-            (request.Offer.Type == DccRequestType.Chat ? _preferences.AuthSchat : _preferences.AuthSsend);
-        if (!requiresCertificate) return null;
+        authenticatedPeer = null;
+        if (!RequiresSdccCertificate(request)) return null;
 
         var (directory, user) = ResolveSdccPeer(request);
         var profileId = directory.NetworkProfileId;
         var userId = user.Id;
+        authenticatedPeer = (profileId, userId);
+
         return new DccCertificateAuthentication(
             LoadSdccCertificateForTls,
             (certificate, cancellationToken) =>
@@ -419,14 +432,7 @@ internal sealed partial class ClientApplication
             };
         }
 
-        var username = protocolFields.GetValueOrDefault("username");
-        var host = protocolFields.GetValueOrDefault("host");
-        var peerHostmask = offer!.IsSecure &&
-            !string.IsNullOrWhiteSpace(senderNick) &&
-            !string.IsNullOrWhiteSpace(username) &&
-            !string.IsNullOrWhiteSpace(host)
-                ? $"{senderNick}!{username}@{host}"
-                : null;
+        var peerHostmask = GetDccPeerHostmask(senderNick, protocolFields);
         var network = ProfileFor(session)?.DisplayName ?? session.Features.NetworkName ?? session.State.DisplayName;
         if (!_dcc.Requests.TryAddIncoming(
                 session.State.Id,
@@ -479,6 +485,19 @@ internal sealed partial class ClientApplication
                 ("dcc.state", "pending"),
                 ("dcc.expires", request.ExpiresAt.ToString("O", CultureInfo.InvariantCulture)))
         };
+    }
+
+    private static string? GetDccPeerHostmask(
+        string? nickname,
+        IReadOnlyDictionary<string, string?> fields)
+    {
+        var username = fields.GetValueOrDefault("username");
+        var host = fields.GetValueOrDefault("host");
+        return !string.IsNullOrWhiteSpace(nickname) &&
+            !string.IsNullOrWhiteSpace(username) &&
+            !string.IsNullOrWhiteSpace(host)
+                ? $"{nickname}!{username}@{host}"
+                : null;
     }
 
     private SessionEvent RouteDccControlEvent(IrcNetworkSession session, SessionEvent sessionEvent)
@@ -539,12 +558,16 @@ internal sealed partial class ClientApplication
             };
         }
 
+        var peerHostmask = GetDccPeerHostmask(fields.GetValueOrDefault("nick"), fields);
+        var comparer = new IrcNameComparer(session.State.CaseMapping);
         DccRequest? acceptedRequest = null;
         PendingDccResume? pending = null;
         foreach (var candidate in _dcc.Requests.Snapshot())
         {
             if (_dcc.PendingResume(candidate.Id) is not { } candidatePending ||
                 !DccResumeMatches(candidate, session, sender, control, DccRequestDirection.Incoming) ||
+                peerHostmask is null ||
+                !comparer.Equals(candidate.PeerHostmask, peerHostmask) ||
                 candidatePending.Position != control.Position ||
                 !_dcc.TakePendingResume(candidate.Id, candidatePending))
                 continue;

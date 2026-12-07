@@ -601,9 +601,9 @@ internal static class DccTests
         var firstBuffer = BufferId.New();
         var secondBuffer = BufferId.New();
         var firstTarget = new DccDownloadTarget(
-            "one.bin", "one.bin", "one.part", "one.bin", 10);
+            "one.bin", "one.bin", "one.part", 10);
         var secondTarget = new DccDownloadTarget(
-            "two.bin", "two.bin", "two.part", "two.bin", 20);
+            "two.bin", "two.bin", "two.part", 20);
         var firstResume = new PendingDccResume(firstTarget, 10);
         var secondResume = new PendingDccResume(secondTarget, 20);
 
@@ -1524,13 +1524,13 @@ internal static class DccTests
 
             var target = store.CreatePartial(
                 offeredFilename,
-                new DccDownloadIdentity("EFNet", "slak", 8));
+                new DccDownloadIdentity("EFNet", "slak", 8, DccDownloadSecurityMode.Plain));
 
             Assert.Equal(offeredFilename, target.OfferedFilename);
             Assert.Equal("photogpj.exe", target.NormalizedFilename);
             Assert.Equal(
-                "photogpj.exe.clircs-part",
-                Path.GetFileName(target.PartialPath));
+                Path.Combine(root, ".clircs-partials"),
+                Path.GetDirectoryName(target.PartialPath)!);
 
             using (var stream = store.OpenPartial(target))
             {
@@ -1547,8 +1547,8 @@ internal static class DccTests
             Assert.Equal("NUL.txt", reserved.OfferedFilename);
             Assert.Equal("_NUL.txt", reserved.NormalizedFilename);
             Assert.Equal(
-                "_NUL.txt.clircs-part",
-                Path.GetFileName(reserved.PartialPath));
+                Path.Combine(root, ".clircs-partials"),
+                Path.GetDirectoryName(reserved.PartialPath)!);
 
             DccDownloadStore.Discard(reserved);
         }
@@ -1571,7 +1571,7 @@ internal static class DccTests
             var store = new DccDownloadStore(root);
             const string disguisedFilename = "photo\u202Egpj.exe";
             const string plainFilename = "photogpj.exe";
-            var identity = new DccDownloadIdentity("EFNet", "slak", 10_000);
+            var identity = new DccDownloadIdentity("EFNet", "slak", 10_000, DccDownloadSecurityMode.Plain);
 
             var disguised = store.CreatePartial(disguisedFilename, identity);
             using (var stream = store.OpenPartial(disguised))
@@ -1585,17 +1585,8 @@ internal static class DccTests
                 stream.Write(new byte[2_000]);
             }
 
-            var resumedDisguised = store.FindResumeTarget(
-                disguisedFilename,
-                10_000,
-                "EFNet",
-                "slak");
-
-            var resumedPlain = store.FindResumeTarget(
-                plainFilename,
-                10_000,
-                "EFNet",
-                "slak");
+            var resumedDisguised = store.FindResumeTarget(disguisedFilename, identity);
+            var resumedPlain = store.FindResumeTarget(plainFilename, identity);
 
             Assert.True(resumedDisguised is not null);
             Assert.True(resumedPlain is not null);
@@ -1606,13 +1597,12 @@ internal static class DccTests
 
             Assert.Equal(plainFilename, resumedPlain!.OfferedFilename);
             Assert.Equal("photogpj.exe", resumedPlain.NormalizedFilename);
-            Assert.Equal(
-                "photogpj (1).exe",
-                Path.GetFileName(resumedPlain.FinalPath));
             Assert.Equal(2_000L, resumedPlain.InitialOffset);
 
-            File.WriteAllText(resumedDisguised.FinalPath, "occupied");
-            File.WriteAllText(resumedPlain.FinalPath, "occupied");
+            var firstFinalPath = Path.Combine(root, "photogpj.exe");
+            var secondFinalPath = Path.Combine(root, "photogpj (1).exe");
+            File.WriteAllText(firstFinalPath, "occupied");
+            File.WriteAllText(secondFinalPath, "occupied");
 
             var completedPlain = store.Complete(resumedPlain);
 
@@ -1620,12 +1610,8 @@ internal static class DccTests
                 "photogpj (2).exe",
                 Path.GetFileName(completedPlain));
             Assert.Equal(2_000L, new FileInfo(completedPlain).Length);
-            Assert.Equal(
-                "occupied",
-                File.ReadAllText(resumedDisguised.FinalPath));
-            Assert.Equal(
-                "occupied",
-                File.ReadAllText(resumedPlain.FinalPath));
+            Assert.Equal("occupied", File.ReadAllText(firstFinalPath));
+            Assert.Equal("occupied", File.ReadAllText(secondFinalPath));
 
             DccDownloadStore.Discard(resumedDisguised);
         }
@@ -1642,18 +1628,17 @@ internal static class DccTests
         try
         {
             var store = new DccDownloadStore(root);
-            var original = store.CreatePartial(
-                "large file.bin",
-                new DccDownloadIdentity("EFNet", "slak", 50_000));
+            var identity = new DccDownloadIdentity("EFNet", "slak", 50_000, DccDownloadSecurityMode.Plain);
+            var original = store.CreatePartial("large file.bin", identity);
             using (var stream = store.OpenPartial(original))
             {
                 stream.Write(new byte[12_345]);
             }
 
-            var resumed = store.FindResumeTarget("large file.bin", 50_000, "EFNet", "slak");
+            var resumed = store.FindResumeTarget("large file.bin", identity);
             Assert.True(resumed is not null);
             Assert.Equal(12_345L, resumed!.InitialOffset);
-            using (var stream = store.OpenPartial(resumed))
+            using (var stream = store.OpenPartial(resumed, identity))
             {
                 Assert.Equal(12_345L, stream.Position);
                 stream.Write(new byte[50_000 - 12_345]);
@@ -1675,14 +1660,16 @@ internal static class DccTests
         try
         {
             var store = new DccDownloadStore(root);
-            var target = store.CreatePartial(
-                "same.bin",
-                new DccDownloadIdentity("EFNet", "alice", 10_000));
+            var identity = new DccDownloadIdentity("EFNet", "alice", 10_000, DccDownloadSecurityMode.Plain);
+            var target = store.CreatePartial("same.bin", identity);
             using (var stream = store.OpenPartial(target)) stream.Write(new byte[1_000]);
 
-            Assert.True(store.FindResumeTarget("same.bin", 10_000, "EFNet", "alice") is not null);
-            Assert.True(store.FindResumeTarget("same.bin", 10_000, "EFNet", "bob") is null);
-            Assert.True(store.FindResumeTarget("same.bin", 10_000, "Libera.Chat", "alice") is null);
+            Assert.True(store.FindResumeTarget("same.bin", identity) is not null);
+            Assert.True(store.FindResumeTarget("same.bin", identity with { Peer = "bob" }) is null);
+            Assert.True(store.FindResumeTarget("same.bin", identity with { Network = "Libera.Chat" }) is null);
+            Assert.True(store.FindResumeTarget(
+                "same.bin",
+                identity with { SecurityMode = DccDownloadSecurityMode.Encrypted }) is null);
         }
         finally
         {
@@ -1697,15 +1684,18 @@ internal static class DccTests
         try
         {
             var store = new DccDownloadStore(root);
-            var target = store.CreatePartial(
-                "changing.bin",
-                new DccDownloadIdentity("EFNet", "alice", 10_000));
+            var identity = new DccDownloadIdentity("EFNet", "alice", 10_000, DccDownloadSecurityMode.Plain);
+            var target = store.CreatePartial("changing.bin", identity);
             using (var stream = store.OpenPartial(target)) stream.Write(new byte[1_000]);
-            var resumed = store.FindResumeTarget("changing.bin", 10_000, "EFNet", "alice")!;
+            var resumed = store.FindResumeTarget("changing.bin", identity)!;
+            DccDownloadStore.WriteMetadata(
+                resumed, identity with { SecurityMode = DccDownloadSecurityMode.Encrypted });
+            Assert.Throws<IOException>(() => store.OpenPartial(resumed, identity));
+            DccDownloadStore.WriteMetadata(resumed, identity);
             using (var stream = new FileStream(resumed.PartialPath, FileMode.Append, FileAccess.Write))
                 stream.WriteByte(1);
 
-            Assert.Throws<IOException>(() => store.OpenPartial(resumed));
+            Assert.Throws<IOException>(() => store.OpenPartial(resumed, identity));
         }
         finally
         {

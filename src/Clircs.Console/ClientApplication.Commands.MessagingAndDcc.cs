@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Clircs.Commands;
 using Clircs.Dcc;
+using Clircs.Identity;
 using Clircs.Networking;
 using Clircs.Protocol;
 using Clircs.Sessions;
@@ -1007,11 +1008,42 @@ internal sealed partial class ClientApplication
     private static BufferState DccBuffer(IrcNetworkSession session) =>
         session.State.GetOrCreateBuffer(BufferKind.Results, "=dcc");
 
+    private DccDownloadIdentity? GetDccDownloadIdentity(
+        DccRequest request,
+        (NetworkProfileId ProfileId, UserRecordId UserId)? authenticatedPeer)
+    {
+        if (request.Offer.Size is not { } size) return null;
+
+        if (authenticatedPeer is { } verifiedPeer)
+        {
+            return new DccDownloadIdentity(
+                $"profile:{verifiedPeer.ProfileId}",
+                verifiedPeer.UserId.ToString(),
+                size,
+                DccDownloadSecurityMode.Authenticated);
+        }
+
+        if (request.PeerHostmask is not { } hostmask ||
+            FindSession(request.NetworkSessionId) is not { } session)
+        {
+            return null;
+        }
+
+        var network = ProfileIdFor(session) is { } profileId
+            ? $"profile:{profileId}"
+            : $"session:{session.State.Id}";
+        var peer = IrcCaseFold.Fold(hostmask, session.State.CaseMapping);
+        var securityMode = request.Offer.IsSecure
+            ? DccDownloadSecurityMode.Encrypted
+            : DccDownloadSecurityMode.Plain;
+        return new DccDownloadIdentity(network, peer, size, securityMode);
+    }
+
     private async ValueTask<CommandResult> RequestDccResumeAsync(
         DccRequest request,
         CancellationToken cancellationToken)
     {
-        if (request.Offer.Filename is not { } filename || request.Offer.Size is not { } size)
+        if (request.Offer.Filename is not { } filename || request.Offer.Size is null)
             return CommandResult.Failure($"DCC {DccProtocolName(request.Offer)} request #{request.Id} is incomplete");
         if (FindSession(request.NetworkSessionId) is not { } session ||
             session.ConnectionState != IrcConnectionState.Online)
@@ -1021,14 +1053,24 @@ internal sealed partial class ClientApplication
         DccDownloadTarget? target;
         try
         {
-            target = store.FindResumeTarget(filename, size, request.Network, request.Sender);
+            (NetworkProfileId ProfileId, UserRecordId UserId)? authenticatedPeer = null;
+            if (RequiresSdccCertificate(request))
+            {
+                var (directory, user) = ResolveSdccPeer(request);
+                authenticatedPeer = (directory.NetworkProfileId, user.Id);
+            }
+
+            target = GetDccDownloadIdentity(request, authenticatedPeer) is { } identity
+                ? store.FindResumeTarget(filename, identity)
+                : null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             return CommandResult.Failure($"Could not inspect the DCC download: {exception.Message}");
         }
         if (target is null)
-            return CommandResult.Failure($"No incomplete {filename} download was found in {_preferences.DccDownloads}");
+            return CommandResult.Failure(
+                $"No matching partial download for {filename}. Use /dcc accept {request.Id} to start over.");
 
         if (!_dcc.TryBeginResume(request.Id, new PendingDccResume(target, target.InitialOffset)))
             return CommandResult.Failure($"DCC RESUME request #{request.Id} is already pending");
@@ -1071,9 +1113,7 @@ internal sealed partial class ClientApplication
         DccDownloadTarget target;
         try
         {
-            target = resumeTarget ?? store.CreatePartial(
-                filename,
-                new DccDownloadIdentity(request.Network, request.Sender, size));
+            target = resumeTarget ?? store.CreatePartial(filename);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -1137,9 +1177,7 @@ internal sealed partial class ClientApplication
                 session.Options.Endpoint.Port, cancellationToken);
             listener = DccFileReceiveListener.Start(address, _preferences.DccPorts, request.Offer.IsSecure);
             var store = new DccDownloadStore(_preferences.DccDownloads);
-            target = resumeTarget ?? store.CreatePartial(
-                filename,
-                new DccDownloadIdentity(request.Network, request.Sender, size));
+            target = resumeTarget ?? store.CreatePartial(filename);
             var wireFilename = filename.Any(char.IsWhiteSpace) ? $"\"{filename}\"" : filename;
             var addressToken = DccAddressSelector.ToDccAddressToken(address);
             var payload = $"DCC {(request.Offer.IsSecure ? "SSEND" : "SEND")} {wireFilename} " +
@@ -1200,7 +1238,8 @@ internal sealed partial class ClientApplication
     {
         try
         {
-            var authentication = CreateSdccAuthentication(request, transfer.Lifetime.Token);
+            var authentication = CreateSdccAuthentication(
+                request, transfer.Lifetime.Token, out var authenticatedPeer);
             DccFileReceiveTransport transport;
             using (var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(transfer.Lifetime.Token))
             {
@@ -1229,7 +1268,12 @@ internal sealed partial class ClientApplication
                     $"Receiving {request.Offer.Filename} from {request.Sender} " +
                     $"({FormatFileSize(request.Offer.Size ?? 0)}){DccSecurityDetails(transport)}");
 
-                await using var destination = store.OpenPartial(transfer.Target);
+                var identity = GetDccDownloadIdentity(request, authenticatedPeer);
+                await using var destination = store.OpenPartial(transfer.Target, identity);
+                if (!transfer.Target.IsResume && identity is not null)
+                {
+                    DccDownloadStore.WriteMetadata(transfer.Target, identity);
+                }
                 var lastReport = TimeSpan.Zero;
                 await transport.ReceiveAsync(
                     destination,
