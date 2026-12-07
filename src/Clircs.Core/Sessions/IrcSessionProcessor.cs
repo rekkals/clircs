@@ -1759,6 +1759,7 @@ public sealed class IrcSessionProcessor
                 ("host", noticeIdentity.Host),
                 ("message", formattedText.PlainText),
                 ("serverNotice", noticeIsServer ? "true" : null),
+                ("target", noticeIsChannel || noticeIsServer ? null : message.Parameters[0]),
                 ("channel", noticeIsChannel ? target : null),
                 ("private", noticeIsChannel || noticeIsServer ? null : "true"),
                 ("outputFamily", noticeIsChannel ? null : noticeIsServer ? "snotice" : "notice"),

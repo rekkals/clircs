@@ -221,7 +221,6 @@ internal sealed partial class ClientApplication
     {
         context.Event = HandleJoinForward(context.Event);
         context.Event = RoutePendingJoinEvent(context.Event);
-        context.Event = RoutePendingChannelNotice(context.Event);
         context.Event = ActivateConfirmedCycleJoin(context.Event);
         context.Event = RouteActiveResponse(context.Event);
         context.IsHiddenChannelAnnouncement = ShouldHideChannelAnnouncement(context.Event);
@@ -534,41 +533,6 @@ internal sealed partial class ClientApplication
 
             return sessionEvent with { BufferId = destination };
         }
-    }
-
-    private SessionEvent RoutePendingChannelNotice(SessionEvent sessionEvent)
-    {
-        if (sessionEvent.Kind != SessionEventKind.Notice ||
-            sessionEvent.Fields?.GetValueOrDefault("private") != "true" ||
-            BracketedChannelNoticeTarget(sessionEvent.Fields.GetValueOrDefault("message")) is not { } channel ||
-            FindSession(sessionEvent.NetworkSessionId) is not { } session ||
-            !session.Features.IsChannel(channel))
-        {
-            return sessionEvent;
-        }
-
-        var joins = RuntimeFor(session)?.Joins;
-        if (!session.State.TryGetBuffer(channel, out var buffer) && joins?.IsPending(channel) != true)
-        {
-            return sessionEvent;
-        }
-
-        buffer ??= session.State.GetOrCreateBuffer(BufferKind.Channel, channel);
-        var fields = new Dictionary<string, string?>(sessionEvent.Fields, StringComparer.OrdinalIgnoreCase)
-        {
-            ["channel"] = channel,
-            ["private"] = null,
-            ["outputFamily"] = null,
-            ["routeConfigured"] = null
-        };
-        return sessionEvent with { BufferId = buffer.Id, Fields = fields };
-    }
-
-    internal static string? BracketedChannelNoticeTarget(string? message)
-    {
-        if (string.IsNullOrWhiteSpace(message) || message[0] != '[') return null;
-        var closingBracket = message.IndexOf(']');
-        return closingBracket > 1 ? message[1..closingBracket] : null;
     }
 
     private SessionEvent HandleJoinForward(SessionEvent sessionEvent)

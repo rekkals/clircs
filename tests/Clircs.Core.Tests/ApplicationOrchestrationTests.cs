@@ -42,7 +42,6 @@ internal static class ApplicationOrchestrationTests
         suite.Add("network status retains ambiguous matches and supports connection numbers", NetworkStatusKeepsAmbiguousMatchesAsync);
         suite.Add("client preferences own application-wide defaults", ClientPreferencesOwnDefaults);
         suite.Add("CAP failures distinguish registration from live-session errors", CapabilityFailuresHaveDistinctMessages);
-        suite.Add("services notices identify their bracketed channel", ServicesNoticesIdentifyChannel);
     }
 
     private static void SessionEventStagesPreserveOrder()
@@ -100,14 +99,6 @@ internal static class ApplicationOrchestrationTests
         Assert.Equal(
             "CAP ERROR: Connection closed",
             live.Result);
-    }
-
-    private static void ServicesNoticesIdentifyChannel()
-    {
-        Assert.Equal("#clircs", ClientApplication.BracketedChannelNoticeTarget("[#clircs] Welcome")!);
-        Assert.Equal("##chat", ClientApplication.BracketedChannelNoticeTarget("[##chat] Channel rules")!);
-        Assert.True(ClientApplication.BracketedChannelNoticeTarget("Ordinary private notice") is null);
-        Assert.True(ClientApplication.BracketedChannelNoticeTarget("[] empty") is null);
     }
 
     private static async ValueTask SerializesApplicationEventsAsync()
