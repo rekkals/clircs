@@ -454,8 +454,19 @@ internal sealed partial class ClientApplication
             : null);
     }
 
-    internal WindowChromeModel BuildWindowChrome(IrcNetworkSession? session, BufferState? buffer) =>
-        new(BuildBufferHeader(session, buffer), BuildStatusBar(session, buffer), Prompt(buffer));
+    internal WindowChromeModel BuildWindowChrome(IrcNetworkSession? session, BufferState? buffer)
+    {
+        var prefill = session is { IsWaitingForNickname: true } &&
+            buffer?.Id == session.State.StatusBuffer.Id
+                ? "/nick "
+                : null;
+
+        return new(
+            BuildBufferHeader(session, buffer),
+            BuildStatusBar(session, buffer),
+            Prompt(buffer),
+            prefill);
+    }
 
     private BufferHeaderModel BuildBufferHeader(IrcNetworkSession? session, BufferState? buffer)
     {

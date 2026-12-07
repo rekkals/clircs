@@ -158,10 +158,6 @@ internal sealed partial class ClientApplication
         context.IsSelfMessage =
             sessionEvent.Fields?.GetValueOrDefault("self") == "true" &&
             sessionEvent.Kind is SessionEventKind.Message or SessionEventKind.Action or SessionEventKind.Notice;
-        if (sessionEvent.Fields?.GetValueOrDefault("prefill") is { } prefill)
-        {
-            _presenter.PrefillInput(prefill);
-        }
         if (!context.IsSelfMessage && IsIgnoredCommunication(sessionEvent))
         {
             if (IsCtcpReply(sessionEvent))

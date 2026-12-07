@@ -48,6 +48,7 @@ internal static class ThemeTests
         suite.Add("invites default to active output and kicks default to red", InviteAndKickDefaults);
         suite.Add("quote provider copies and selects bundled quotes", QuoteProviderSelectsBundledQuotes);
         suite.Add("input history navigates without duplicates", InputHistoryNavigates);
+        suite.Add("nickname prefill stays with its status window", NicknamePrefillStaysWithStatusWindow);
         suite.Add("nickname completion cycles matches and preserves its prefix", NicknameCompletionCycles);
         suite.Add("named banmask styles generate consistent masks", BanmaskStylesAreConsistent);
         suite.Add("viewport measurement counts rendered NAMES rows instead of nick cells", NamesGridMeasurementUsesColumns);
@@ -1989,6 +1990,33 @@ internal static class ThemeTests
         Assert.Equal("second-window", presenter.HistoryFor(second).Previous(string.Empty)!);
         presenter.ForgetInputHistory(first);
         Assert.True(presenter.HistoryFor(first).Previous(string.Empty) is null);
+    }
+
+    private static void NicknamePrefillStaysWithStatusWindow()
+    {
+        var presenter = new ConsolePresenter();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var presenterType = typeof(ConsolePresenter);
+        presenterType.GetField("_readingInput", flags)!.SetValue(presenter, true);
+        var input = (StringBuilder)presenterType.GetField("_input", flags)!.GetValue(presenter)!;
+        var otherWindow = new WindowChromeModel(
+            new BufferHeaderModel(null, []), new StatusBarModel(["registering"], []), "[status] ");
+        var waitingWindow = otherWindow with { InputPrefill = "/nick " };
+
+        presenter.SetChrome(otherWindow);
+        input.Append("draft");
+        presenter.SetChrome(waitingWindow);
+        Assert.Equal("draft", input.ToString());
+
+        input.Clear();
+        presenter.SetChrome(otherWindow);
+        presenter.SetChrome(waitingWindow);
+        Assert.Equal("/nick ", input.ToString());
+
+        presenter.SetChrome(otherWindow);
+        Assert.Equal(string.Empty, input.ToString());
+        presenter.SetChrome(waitingWindow);
+        Assert.Equal("/nick ", input.ToString());
     }
 
     private static void NicknameCompletionCycles()

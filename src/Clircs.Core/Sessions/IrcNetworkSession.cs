@@ -107,6 +107,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
 
     public IrcConnectionState ConnectionState => _connection.State;
 
+    public bool IsWaitingForNickname => _connection.IsWaitingForNickname;
+
     public void SetFloodControlEnabled(bool enabled) =>
         _connection.FloodControlEnabled = enabled;
 

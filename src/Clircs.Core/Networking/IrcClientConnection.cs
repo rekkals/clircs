@@ -20,7 +20,7 @@ public sealed class IrcClientConnection : IAsyncDisposable
     private Task? _receiveTask;
     private IrcConnectionOptions? _options;
     private int _nicknameIndex;
-    private bool _nicknameSelectionRequired;
+    private volatile bool _nicknameSelectionRequired;
     private readonly Dictionary<string, string?> _advertisedCapabilities = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enabledCapabilities = new(StringComparer.Ordinal);
     private readonly HashSet<string> _requestedCapabilities = new(StringComparer.Ordinal);
@@ -53,6 +53,9 @@ public sealed class IrcClientConnection : IAsyncDisposable
     public event Action<IrcWireLine>? WireLineTransferred;
 
     public IrcConnectionState State => _state;
+
+    internal bool IsWaitingForNickname =>
+        _state == IrcConnectionState.Registering && _nicknameSelectionRequired;
 
     internal bool FloodControlEnabled
     {

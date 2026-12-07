@@ -29,7 +29,8 @@ internal sealed class ConsolePresenter
     private readonly NicknameCompletion _nicknameCompletion = new();
     private string _prompt = string.Empty;
     private string? _normalPrompt;
-    private string? _pendingInput;
+    private string? _inputPrefill;
+    private bool _inputWasPrefilled;
     private int _inputCursor;
     private int _inputViewStart;
     private int _renderTop;
@@ -200,7 +201,7 @@ internal sealed class ConsolePresenter
         {
             _normalPrompt = model.Prompt;
             var previousHeaderVisible = _topicBar is not null;
-            var changed = !HeaderEquals(_bufferHeader, model.Header) ||
+            var changed = _inputPrefill != model.InputPrefill || !HeaderEquals(_bufferHeader, model.Header) ||
                 !StatusEquals(_statusBar, model.Status) ||
                 (_readingInput && !_specialInputActive && !string.Equals(_prompt, model.Prompt, StringComparison.Ordinal));
             if (!changed) return false;
@@ -237,6 +238,8 @@ internal sealed class ConsolePresenter
 
     private void ApplyChromeUnsafe(WindowChromeModel model, int? width = null)
     {
+        var prefillChanged = _inputPrefill != model.InputPrefill;
+        _inputPrefill = model.InputPrefill;
         _normalPrompt = model.Prompt;
         _bufferHeader = model.Header;
         _topicBar = BufferHeaderComposer.Compose(
@@ -248,6 +251,7 @@ internal sealed class ConsolePresenter
         if (_readingInput && !_specialInputActive)
         {
             _prompt = model.Prompt;
+            if (prefillChanged) RefreshInputPrefillUnsafe();
         }
     }
 
@@ -589,6 +593,7 @@ internal sealed class ConsolePresenter
             {
                 var savedPrompt = _prompt;
                 var savedInput = _input.ToString();
+                var savedPrefill = _inputPrefill;
                 var savedCursor = _inputCursor;
                 var savedViewStart = _inputViewStart;
                 var savedReadingInput = _readingInput;
@@ -603,19 +608,11 @@ internal sealed class ConsolePresenter
                         ? _normalPrompt ?? savedPrompt
                         : savedPrompt;
                     _input.Clear();
-                    if (savedReadingInput && _pendingInput is { } pendingInput)
-                    {
-                        _input.Append(pendingInput);
-                        _inputCursor = _input.Length;
-                        _inputViewStart = 0;
-                        _pendingInput = null;
-                    }
-                    else
-                    {
-                        _input.Append(savedInput);
-                        _inputCursor = savedCursor;
-                        _inputViewStart = savedViewStart;
-                    }
+                    _input.Append(savedInput);
+                    _inputCursor = savedCursor;
+                    _inputViewStart = savedViewStart;
+                    if (savedReadingInput && savedPrefill != _inputPrefill)
+                        RefreshInputPrefillUnsafe();
                     _readingInput = savedReadingInput;
                     _chromeVisible = savedChromeVisible;
                     _maskInput = savedMaskInput;
@@ -700,14 +697,8 @@ internal sealed class ConsolePresenter
             }
 
             _prompt = prompt;
-            _input.Clear();
-            if (_pendingInput is { } pendingInput)
-            {
-                _input.Append(pendingInput);
-                _pendingInput = null;
-            }
-            _inputCursor = _input.Length;
-            _inputViewStart = 0;
+            ReplaceInputUnsafe(_inputPrefill ?? string.Empty);
+            _inputWasPrefilled = _inputPrefill is not null;
             _maskInput = false;
             _activeInputHistory = HistoryForUnsafe(historyKey);
             _activeInputHistory.Begin();
@@ -794,6 +785,8 @@ internal sealed class ConsolePresenter
                 else
                 {
                     ApplyKeyUnsafe(key);
+                    if (_inputWasPrefilled && _input.ToString() != _inputPrefill)
+                        _inputWasPrefilled = false;
                     if (++pendingInputKeys >= maxKeysBeforeRedraw || !Console.KeyAvailable)
                     {
                         UpdateInputRowUnsafe();
@@ -854,19 +847,12 @@ internal sealed class ConsolePresenter
         return ReadSpecialInput(prompt, maskInput: true);
     }
 
-    public void PrefillInput(string value)
+    private void RefreshInputPrefillUnsafe()
     {
-        ArgumentNullException.ThrowIfNull(value);
-        lock (_consoleLock)
-        {
-            if (!_readingInput || _specialInputActive)
-            {
-                _pendingInput = value;
-                return;
-            }
+        if (!_inputWasPrefilled && _input.Length != 0) return;
 
-            UpdateInputRowUnsafe(() => ReplaceInputUnsafe(value));
-        }
+        ReplaceInputUnsafe(_inputPrefill ?? string.Empty);
+        _inputWasPrefilled = _inputPrefill is not null;
     }
 
     private bool ResizeReady()
