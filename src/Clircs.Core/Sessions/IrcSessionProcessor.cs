@@ -1714,17 +1714,24 @@ public sealed class IrcSessionProcessor
                 return;
             }
             var ctcp = text[1..^1];
+            var replyIdentity = ParsePrefix(message.Prefix);
+            var replyFields = Fields(
+                ("outputFamily", "ctcp"),
+                ("sender", sender),
+                ("username", replyIdentity.Username),
+                ("host", replyIdentity.Host),
+                ("outputEnd", "true"));
             if (ctcp.StartsWith("PING ", StringComparison.OrdinalIgnoreCase) &&
                 long.TryParse(ctcp[5..], out var sentAt))
             {
                 var elapsed = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - sentAt);
                 events.Add(Event(buffer, SessionEventKind.Notice, $"CTCP PING reply from {sender}: {elapsed / 1000d:0.000} seconds", now,
-                    Fields(("outputFamily", "ctcp"), ("sender", sender), ("outputEnd", "true"))));
+                    replyFields));
             }
             else if (ctcp.Equals("PING", StringComparison.OrdinalIgnoreCase))
             {
                 events.Add(Event(buffer, SessionEventKind.Notice, $"CTCP PING reply from {sender}.", now,
-                    Fields(("outputFamily", "ctcp"), ("sender", sender), ("outputEnd", "true"))));
+                    replyFields));
             }
             else
             {
@@ -1735,7 +1742,7 @@ public sealed class IrcSessionProcessor
                     ? $"CTCP {command} reply from {sender}."
                     : $"CTCP {command} reply from {sender}: {payload}";
                 events.Add(Event(buffer, SessionEventKind.Notice, formatted, now,
-                    Fields(("outputFamily", "ctcp"), ("sender", sender), ("outputEnd", "true"))));
+                    replyFields));
             }
 
             return;

@@ -162,7 +162,8 @@ internal sealed partial class ClientApplication
             return false;
         }
 
-        var actor = fields.GetValueOrDefault("nick");
+        var actor = fields.GetValueOrDefault("nick") ??
+            (IsCtcpReply(sessionEvent) ? fields.GetValueOrDefault("sender") : null);
         if (string.IsNullOrWhiteSpace(actor))
         {
             return false;
@@ -210,6 +211,12 @@ internal sealed partial class ClientApplication
 
         return ignored;
     }
+
+    private static bool IsCtcpReply(SessionEvent sessionEvent) =>
+        sessionEvent.Kind == SessionEventKind.Notice &&
+        sessionEvent.Fields is { } fields &&
+        fields.GetValueOrDefault("outputFamily") == "ctcp" &&
+        fields.GetValueOrDefault("outputEnd") == "true";
 
     private static bool IsPermanentIgnoreCandidate(SessionEvent sessionEvent) =>
         sessionEvent.Kind is

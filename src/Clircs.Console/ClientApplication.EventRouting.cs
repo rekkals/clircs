@@ -164,6 +164,11 @@ internal sealed partial class ClientApplication
         }
         if (!context.IsSelfMessage && IsIgnoredCommunication(sessionEvent))
         {
+            if (IsCtcpReply(sessionEvent))
+            {
+                _outputRouting.TryResolve(sessionEvent, out _);
+            }
+
             return false;
         }
 
