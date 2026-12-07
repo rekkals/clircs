@@ -131,7 +131,7 @@ internal sealed partial class ClientApplication
     {
         if (input.Arguments.Count != 1)
         {
-            return ValueTask.FromResult(CommandResult.Failure("Usage: /dns <hostname|IP>"));
+            return ValueTask.FromResult(CommandResult.Failure("Usage: /dns <nick|hostname|IP>"));
         }
 
         var requested = input.Arguments[0].Trim();
@@ -141,7 +141,6 @@ internal sealed partial class ClientApplication
             : ResolveDnsLookupTarget(session.State, requested);
         if (session is not null)
         {
-            TrackOutputRequest(session, "dns");
             StartSessionWork(
                 session,
                 $"DNS lookup for {target}",
@@ -190,9 +189,7 @@ internal sealed partial class ClientApplication
                 DateTimeOffset.Now,
                 new Dictionary<string, string?>
                 {
-                    ["outputFamily"] = "dns",
-                    ["routeConfigured"] = "true",
-                    ["outputEnd"] = "true"
+                    ["outputFamily"] = "dns"
                 }));
             return;
         }
@@ -593,7 +590,6 @@ internal sealed partial class ClientApplication
             case "invite.output":
             case "links.output":
             case "list.output":
-            case "dns.output":
             case "callerid.output":
                 if (!TryParseOutputDestination(value, out var destination))
                 {

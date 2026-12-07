@@ -139,7 +139,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["links"] = "/links [server-mask]",
             ["stats"] = "/stats <selector> [server]",
             ["list"] = "/list [filters]",
-            ["dns"] = "/dns <hostname|IP>",
+            ["dns"] = "/dns <nick|hostname|IP>",
             ["nickserv"] = "/nickserv <command> [arguments]",
             ["chanserv"] = "/chanserv <command> [arguments]",
             ["memoserv"] = "/memoserv <command> [arguments]",

@@ -24,13 +24,12 @@ internal sealed class OutputRoutingCoordinator
             ["invite"] = OutputDestination.Active,
             ["links"] = OutputDestination.Status,
             ["list"] = OutputDestination.Dedicated,
-            ["dns"] = OutputDestination.Active,
             ["callerid"] = OutputDestination.Active
         };
 
     public static readonly IReadOnlyList<string> SettingOrder =
     [
-        "who", "whois", "whowas", "names", "ctcp", "notice", "snotice", "notify", "wallops", "invite", "links", "list", "dns", "callerid"
+        "who", "whois", "whowas", "names", "ctcp", "notice", "snotice", "notify", "wallops", "invite", "links", "list", "callerid"
     ];
 
     private readonly object _gate = new();
@@ -161,18 +160,12 @@ internal sealed class OutputRoutingCoordinator
         }
     }
 
-    public void ClearConnection(NetworkSessionId sessionId) =>
-        ClearRoutes(sessionId, includeDns: false);
-
-    public void ClearSession(NetworkSessionId sessionId) =>
-        ClearRoutes(sessionId, includeDns: true);
-
-    private void ClearRoutes(NetworkSessionId sessionId, bool includeDns)
+    public void ClearSession(NetworkSessionId sessionId)
     {
         lock (_gate)
         {
             foreach (var key in _familyRoutes.Keys
-                         .Where(key => key.SessionId == sessionId && (includeDns || key.Family != "dns"))
+                         .Where(key => key.SessionId == sessionId)
                          .ToArray())
                 _familyRoutes.Remove(key);
             foreach (var key in _requestRoutes.Keys.Where(key => key.SessionId == sessionId).ToArray())

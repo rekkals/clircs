@@ -364,7 +364,7 @@ internal sealed partial class ClientApplication
             new("Status bar", "status.lagmeter, status.tls, status.bouncer, status.chanmodes, status.usermodes, status.totals"),
             new("Network", "usermodes, reconnect.network, reconnect.kill, reconnect.limit, floodcontrol"),
             new("DCC", "dcc.address, dcc.ports, dcc.downloads, xdcc.auto, auth.schat, auth.ssend"),
-            new("Routing", "who.output, whois.output, whowas.output, names.output, ctcp.output, notice.output, snotice.output, notify.output, wallops.output, invite.output, links.output, list.output, dns.output, callerid.output")
+            new("Routing", "who.output, whois.output, whowas.output, names.output, ctcp.output, notice.output, snotice.output, notify.output, wallops.output, invite.output, links.output, list.output, callerid.output")
         ],
         "cprot" =>
         [
@@ -957,8 +957,6 @@ internal sealed partial class ClientApplication
                 ("[active|status|window]", "active", "Selects the window used for channel invitations and confirmations.", string.Empty),
             "links.output" =>
                 ("[active|status|window]", "status", "Selects the window used for server-link listings.", string.Empty),
-            "dns.output" =>
-                ("[active|status|window]", "active", "Selects the window used for DNS lookup results.", string.Empty),
             _ => default
         };
         if (detail == default) return null;

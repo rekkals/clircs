@@ -43,7 +43,7 @@ internal static class ThemeTests
         suite.Add("clipped topic links preserve formatting and their full target", TopicBarLinksPreserveFormatting);
         suite.Add("LINKS output defaults to the status window", LinksDefaultsToStatus);
         suite.Add("LIST output defaults to a dedicated result window", ListDefaultsToDedicated);
-        suite.Add("DNS output defaults to active and formats addresses and nicknames", DnsDefaultsAndFormatting);
+        suite.Add("DNS formats addresses and nicknames", DnsFormatting);
         suite.Add("CTCP output defaults to the active window", CtcpDefaultsToActive);
         suite.Add("invites default to active output and kicks default to red", InviteAndKickDefaults);
         suite.Add("quote provider copies and selects bundled quotes", QuoteProviderSelectsBundledQuotes);
@@ -1890,12 +1890,8 @@ internal static class ThemeTests
         Assert.Equal("window", store.Load().OutputRoutes["list"]);
     }
 
-    private static void DnsDefaultsAndFormatting()
+    private static void DnsFormatting()
     {
-        using var temporary = new TemporaryDirectory();
-        var store = new AppearanceSettingsStore(Path.Combine(temporary.Path, "missing.json"));
-        Assert.Equal("active", store.Load().OutputRoutes["dns"]);
-
         var forward = ClientApplication.DnsResultText(
             "irc.example.test",
             new IPHostEntry

@@ -429,7 +429,7 @@ internal sealed partial class ClientApplication
     private async Task ClearConnectionOutputRoutesAsync(NetworkSessionId sessionId)
     {
         await _inboundSessionEvents.DrainAsync();
-        _outputRouting.ClearConnection(sessionId);
+        _outputRouting.ClearSession(sessionId);
     }
 
     private ValueTask ReconnectSessionAsync(
