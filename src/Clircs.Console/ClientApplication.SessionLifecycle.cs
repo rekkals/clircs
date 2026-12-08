@@ -1211,7 +1211,6 @@ internal sealed partial class ClientApplication
                 : policyBans.FirstOrDefault(ban =>
                     NetworkUserDirectory.WildcardMatches(ban.Mask, joinedMask, mapping));
 
-            var appliedBans = 0;
             foreach (var ban in policyBans)
             {
                 if (channel.Bans.Contains(ban.Mask, StringComparer.OrdinalIgnoreCase)) continue;
@@ -1219,13 +1218,10 @@ internal sealed partial class ClientApplication
                 var isJoinBan = ban.Id == joinBan?.Id;
                 if (!isJoinBan && !ReserveUserPolicyAction(session, channel.Name, "+b", ban.Mask)) continue;
 
-                if (await session.SendAutomationIfAsync(
-                    "MODE", [channel.Name, "+b", ban.Mask],
-                    () => CanEnforcePolicyBan(session, channel, directory, ban), sessionToken))
-                {
-                    appliedBans++;
-                }
-                else if (isJoinBan)
+                if (!await session.SendAutomationIfAsync(
+                        "MODE", [channel.Name, "+b", ban.Mask],
+                        () => CanEnforcePolicyBan(session, channel, directory, ban), sessionToken) &&
+                    isJoinBan)
                 {
                     joinBan = null;
                 }
@@ -1335,12 +1331,6 @@ internal sealed partial class ClientApplication
                     foreach (var nickname in batch.Targets)
                         await SendActionAsync("MODE", [channel.Name, action, nickname], action, [nickname]);
                 }
-            }
-
-            if (appliedBans > 0)
-            {
-                PublishStatus(session, SessionEventKind.Status,
-                    $"Applied {appliedBans} persistent policy ban(s) in {channel.Name}.");
             }
         }
         catch (OperationCanceledException) when (SessionWorkToken(session).IsCancellationRequested)
