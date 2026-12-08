@@ -635,6 +635,7 @@ internal sealed partial class ClientApplication
                 string.Join(' ', pathArguments),
                 passive,
                 secure,
+                context.BufferId,
                 cancellationToken);
         }
 
@@ -645,14 +646,12 @@ internal sealed partial class ClientApplication
                 return CommandResult.Failure(DccUsage());
             }
 
-            var activeSession = ActiveSession();
-            if (activeSession is not null) SwitchTo(activeSession, DccBuffer(activeSession));
             var requests = _dcc.Requests.Snapshot()
                 .Where(request => !DccRequestRegistry.IsTerminal(request.State))
                 .ToArray();
             if (requests.Length == 0)
             {
-                return CommandResult.Success(new PresentationBlock("DCC Requests", Summary: "No DCC requests."));
+                return CommandResult.Success("No DCC requests.");
             }
 
             var rows = requests.Select(request => (IReadOnlyList<string>)
@@ -686,10 +685,6 @@ internal sealed partial class ClientApplication
 
         if (operation == "show")
         {
-            if (FindSession(request!.NetworkSessionId) is { } requestSession)
-            {
-                SwitchTo(requestSession, DccBuffer(requestSession));
-            }
             return CommandResult.Success(DccRequestPresentation(request!, detailed: true));
         }
 
@@ -1084,7 +1079,6 @@ internal sealed partial class ClientApplication
             request.Offer.PassiveToken);
         try
         {
-            SwitchTo(session, DccBuffer(session));
             PublishDccState(request,
                 $"DCC RESUME request #{request.Id} sent to {request.Sender} at {FormatFileSize(target.InitialOffset)}");
             await session.SendAsync("PRIVMSG", [request.Sender, $"\u0001{payload}\u0001"],
@@ -1100,8 +1094,7 @@ internal sealed partial class ClientApplication
 
     private CommandResult StartIncomingDccSend(
         DccRequest request,
-        DccDownloadTarget? resumeTarget = null,
-        bool switchToBuffer = true)
+        DccDownloadTarget? resumeTarget = null)
     {
         if (request.Offer.Filename is not { } filename || request.Offer.Size is not { } size)
         {
@@ -1137,10 +1130,6 @@ internal sealed partial class ClientApplication
             InitialOffset: target.InitialOffset);
         _dcc.SetTransfer(request.Id, transfer);
         CancelDccExpiration(request.Id);
-        if (switchToBuffer && FindSession(request.NetworkSessionId) is { } session)
-        {
-            SwitchTo(session, DccBuffer(session));
-        }
         PublishDccState(connecting!,
             target.IsResume
                 ? $"Resuming DCC {DccProtocolName(request.Offer)} #{request.Id} from {request.Sender} at {FormatFileSize(target.InitialOffset)}"
@@ -1153,8 +1142,7 @@ internal sealed partial class ClientApplication
     private async ValueTask<CommandResult> StartIncomingPassiveDccSendAsync(
         DccRequest request,
         CancellationToken cancellationToken,
-        DccDownloadTarget? resumeTarget = null,
-        bool switchToBuffer = true)
+        DccDownloadTarget? resumeTarget = null)
     {
         if (request.Offer.Filename is not { } filename || request.Offer.Size is not { } size ||
             request.Offer.PassiveToken is not { } token)
@@ -1199,10 +1187,6 @@ internal sealed partial class ClientApplication
                 target.InitialOffset);
             _dcc.SetTransfer(request.Id, transfer);
             CancelDccExpiration(request.Id);
-            if (switchToBuffer)
-            {
-                SwitchTo(session, DccBuffer(session));
-            }
             PublishDccState(connecting!,
                 target.IsResume
                     ? $"Waiting to resume passive DCC {DccProtocolName(request.Offer)} #{request.Id} from " +
@@ -1338,7 +1322,7 @@ internal sealed partial class ClientApplication
         var speed = FormatFileSize((long)Math.Max(0, progress.BytesPerSecond));
         OnSessionEvent(new SessionEvent(
             session.State.Id,
-            DccBuffer(session).Id,
+            DccNotificationBufferFor(session, request.Id).Id,
             SessionEventKind.Status,
             $"DCC {DccProtocolName(request.Offer)} #{request.Id}: {request.Offer.Filename} - " +
             $"{FormatFileSize(progress.BytesReceived)} of " +
@@ -1396,6 +1380,7 @@ internal sealed partial class ClientApplication
         string requestedPath,
         bool passive,
         bool secure,
+        BufferId? commandBufferId,
         CancellationToken cancellationToken)
     {
         var session = RequireSession(out var failure);
@@ -1477,7 +1462,8 @@ internal sealed partial class ClientApplication
             _dcc.SetOutgoingSend(request.Id, outgoing);
             ScheduleDccExpiration(request);
             _dcc.PruneTerminalRuntimes();
-            SwitchTo(session, DccBuffer(session));
+            var destination = SelectDccFileOutputBuffer(session, commandBufferId);
+            _dcc.SetNotificationBuffer(request.Id, destination.Id);
             PublishDccState(request,
                 $"DCC {DccProtocolName(request.Offer)} request #{request.Id} sent to {nickname}: {filename} " +
                 $"({FormatFileSize(file.Length)}); waiting for connection");
@@ -1649,7 +1635,7 @@ internal sealed partial class ClientApplication
         var speed = FormatFileSize((long)Math.Max(0, progress.BytesPerSecond));
         OnSessionEvent(new SessionEvent(
             session.State.Id,
-            DccBuffer(session).Id,
+            DccNotificationBufferFor(session, request.Id).Id,
             SessionEventKind.Status,
             $"DCC {DccProtocolName(request.Offer)} #{request.Id}: {request.Offer.Filename} - " +
             $"{FormatFileSize(progress.BytesAcknowledged)} of " +

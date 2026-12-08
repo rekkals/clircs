@@ -278,13 +278,18 @@ internal sealed partial class ClientApplication
     private bool StoreSessionEvent(SessionEventDispatchContext context)
     {
         var sessionEvent = context.Event;
-        context.SuppressNativePresentation = context.IsHiddenChannelAnnouncement ||
-            !ShouldPresentJoinInformation(sessionEvent);
         var eventSessionBeforeStore = FindSession(sessionEvent.NetworkSessionId);
         var eventBufferNameBeforeStore =
             eventSessionBeforeStore?.State.TryGetBuffer(sessionEvent.BufferId, out var bufferBeforeStore) == true
                 ? bufferBeforeStore!.Name
                 : "status";
+        var hideDccProgress =
+            sessionEvent.Fields?.GetValueOrDefault("event") == "dcc.transfer.progress" &&
+            (eventBufferNameBeforeStore != "=dcc" ||
+                _outputRouting.DestinationFor("dcc") != OutputDestination.Dedicated);
+
+        context.SuppressNativePresentation = context.IsHiddenChannelAnnouncement ||
+            !ShouldPresentJoinInformation(sessionEvent) || hideDccProgress;
         lock (_windowTransactionGate)
         {
             if (FindSession(sessionEvent.NetworkSessionId)?.State

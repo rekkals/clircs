@@ -590,6 +590,7 @@ internal sealed partial class ClientApplication
             case "invite.output":
             case "links.output":
             case "list.output":
+            case "dcc.output":
             case "callerid.output":
                 if (!TryParseOutputDestination(value, out var destination))
                 {

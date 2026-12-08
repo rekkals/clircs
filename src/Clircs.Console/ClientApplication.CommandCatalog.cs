@@ -364,7 +364,7 @@ internal sealed partial class ClientApplication
             new("Status bar", "status.lagmeter, status.tls, status.bouncer, status.chanmodes, status.usermodes, status.totals"),
             new("Network", "usermodes, reconnect.network, reconnect.kill, reconnect.limit, floodcontrol"),
             new("DCC", "dcc.address, dcc.ports, dcc.downloads, xdcc.auto, auth.schat, auth.ssend"),
-            new("Routing", "who.output, whois.output, whowas.output, names.output, ctcp.output, notice.output, snotice.output, notify.output, wallops.output, invite.output, links.output, list.output, callerid.output")
+            new("Routing", "who.output, whois.output, whowas.output, names.output, ctcp.output, notice.output, snotice.output, notify.output, wallops.output, invite.output, links.output, list.output, dcc.output, callerid.output")
         ],
         "cprot" =>
         [
@@ -943,6 +943,8 @@ internal sealed partial class ClientApplication
                 ("[active|status|window]", "active", "Selects the window used for caller-ID notifications.", string.Empty),
             "list.output" =>
                 ("[active|status|window]", "window", "Selects the window used for channel-list results.", string.Empty),
+            "dcc.output" =>
+                ("[active|status|window]", "window", "Selects the window used for DCC file transfers. Use window for live progress.", string.Empty),
             "who.output" =>
                 ("[active|status|window]", "active", "Selects the window used for /who and /ircops results.", string.Empty),
             "whois.output" =>

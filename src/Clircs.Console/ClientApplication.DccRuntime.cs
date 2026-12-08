@@ -76,9 +76,8 @@ internal sealed partial class ClientApplication
                     }
 
                     var result = request.Offer.IsPassiveRequest
-                        ? await StartIncomingPassiveDccSendAsync(
-                            request, cancellationToken, switchToBuffer: false)
-                        : StartIncomingDccSend(request, switchToBuffer: false);
+                        ? await StartIncomingPassiveDccSendAsync(request, cancellationToken)
+                        : StartIncomingDccSend(request);
 
                     if (!result.Succeeded &&
                         _dcc.Requests.TryGet(requestId, out var current) &&
@@ -321,7 +320,7 @@ internal sealed partial class ClientApplication
         var protocolFields = sessionEvent.Fields!;
         if (eventName == "dcc.invalid")
         {
-            var invalidDestination = DccBuffer(session);
+            var invalidDestination = session.State.StatusBuffer;
             return sessionEvent with
             {
                 BufferId = invalidDestination.Id,
@@ -339,7 +338,7 @@ internal sealed partial class ClientApplication
         DccOffer? offer = null;
         if (raw is null || !DccOfferParser.TryParse(raw, out offer, out error))
         {
-            var invalidDestination = DccBuffer(session);
+            var invalidDestination = session.State.StatusBuffer;
             return sessionEvent with
             {
                 BufferId = invalidDestination.Id,
@@ -360,10 +359,9 @@ internal sealed partial class ClientApplication
                     match.Id, DccRequestState.Connecting, offer,
                     "The passive DCC response was received", out var connecting))
             {
-                var unmatchedDestination = DccBuffer(session);
                 return sessionEvent with
                 {
-                    BufferId = unmatchedDestination.Id,
+                    BufferId = session.State.StatusBuffer.Id,
                     Kind = SessionEventKind.Error,
                     Text = $"Unmatched passive DCC response from {sender}",
                     Fields = WithFields(protocolFields, ("dcc.state", "unmatched"))
@@ -371,10 +369,15 @@ internal sealed partial class ClientApplication
             }
 
             CancelDccExpiration(match.Id);
+            BufferState responseDestination;
             if (offer.Type == DccRequestType.Chat)
+            {
                 StartOutgoingPassiveDccChat(connecting!);
+                responseDestination = DccChatBuffer(session, connecting!);
+            }
             else
             {
+                responseDestination = DccNotificationBufferFor(session, match.Id);
                 var outgoing = _dcc.OutgoingSend(match.Id);
                 if (outgoing is null)
                 {
@@ -383,10 +386,10 @@ internal sealed partial class ClientApplication
                         DccRequestState.Failed,
                         $"The passive DCC {DccProtocolName(match.Offer)} runtime was no longer available",
                         out _);
-                    var failedDestination = DccBuffer(session);
+                    _dcc.ClearNotificationBuffer(match.Id);
                     return sessionEvent with
                     {
-                        BufferId = failedDestination.Id,
+                        BufferId = responseDestination.Id,
                         Kind = SessionEventKind.Error,
                         Text = $"Passive DCC SEND response #{match.Id} could not be started",
                         Fields = WithFields(protocolFields,
@@ -396,9 +399,7 @@ internal sealed partial class ClientApplication
                 }
                 _dcc.TrackTask(match.Id, RunOutgoingPassiveDccSendAsync(connecting!, outgoing));
             }
-            var responseDestination = offer.Type == DccRequestType.Chat
-                ? DccChatBuffer(session, connecting!)
-                : DccBuffer(session);
+
             return sessionEvent with
             {
                 BufferId = responseDestination.Id,
@@ -413,7 +414,7 @@ internal sealed partial class ClientApplication
         if (offer is { Type: DccRequestType.Send, Filename: { } incomingFilename } &&
             !DccFilenamePolicy.TryAssess(incomingFilename, out _))
         {
-            var invalidDestination = DccBuffer(session);
+            var invalidDestination = session.State.StatusBuffer;
             var invalidMessage =
                 $"Invalid DCC {DccProtocolName(offer)} request from {sender}: " +
                 "the filename cannot be saved safely";
@@ -464,7 +465,7 @@ internal sealed partial class ClientApplication
         _dcc.PruneTerminalRuntimes();
         var destination = request.Offer.Type == DccRequestType.Chat
             ? ActiveBufferFor(session) ?? session.State.StatusBuffer
-            : DccBuffer(session);
+            : SelectDccFileOutputBuffer(session, _windowStates.ActiveBufferFor(session.State.Id));
         _dcc.SetNotificationBuffer(request.Id, destination.Id);
         var windowNumber = BufferNumber(destination.Id);
         EchoDccRequestInActiveBuffer(session, destination.Id, request, windowNumber);
@@ -505,7 +506,7 @@ internal sealed partial class ClientApplication
         var fields = sessionEvent.Fields!;
         var raw = fields.GetValueOrDefault("dcc.raw");
         var sender = fields.GetValueOrDefault("nick") ?? "unknown";
-        var destination = DccBuffer(session);
+        var destination = session.State.StatusBuffer;
         string? error = raw is null ? "The DCC resume payload is missing" : null;
         DccResumeMessage? control = null;
         if (raw is null || !DccResumeParser.TryParse(raw, out control, out error))
@@ -537,6 +538,7 @@ internal sealed partial class ClientApplication
                 };
             }
 
+            destination = DccNotificationBufferFor(session, request.Id);
             var accept = DccResumeParser.Format(
                 DccResumeOperation.Accept,
                 control.Filename,
@@ -586,6 +588,7 @@ internal sealed partial class ClientApplication
             };
         }
 
+        destination = DccNotificationBufferFor(session, acceptedRequest.Id);
         _dcc.TrackTask(acceptedRequest.Id, ContinueIncomingDccResumeAsync(acceptedRequest, pending.Target));
         return sessionEvent with
         {
@@ -694,31 +697,31 @@ internal sealed partial class ClientApplication
                 : null;
     }
 
+    private BufferState SelectDccFileOutputBuffer(IrcNetworkSession session, BufferId? activeBufferId) =>
+        _outputRouting.DestinationFor("dcc") switch
+    {
+        OutputDestination.Dedicated => DccBuffer(session),
+        OutputDestination.Active when activeBufferId is { } bufferId &&
+            session.State.TryGetBuffer(bufferId, out var buffer) => buffer!,
+        _ => session.State.StatusBuffer
+    };
+
     private void EchoDccRequestInActiveBuffer(
         IrcNetworkSession sourceSession,
         BufferId destination,
         DccRequest request,
         int windowNumber)
     {
-        var (activeSession, buffer) = _windowStates.ResolveActive(_liveSessions);
-        var activeBuffer = buffer?.Id;
-        if (activeSession is null || activeBuffer is null ||
-            activeBuffer == destination ||
-            !activeSession.State.TryGetBuffer(activeBuffer.Value, out _))
-        {
-            return;
-        }
+        var alertBuffer = ActiveBufferFor(sourceSession) ?? sourceSession.State.StatusBuffer;
+        if (alertBuffer.Id == destination) return;
 
         var type = DccProtocolName(request.Offer);
-        var networkSuffix = activeSession.State.Id == sourceSession.State.Id
-            ? string.Empty
-            : $" on {request.Network}";
         var text = request.Offer.Type == DccRequestType.Chat
             ? $"DCC {type} request #{request.Id} from {request.Sender} - Use: /dcc accept|reject {request.Id}"
-            : $"DCC {type} request #{request.Id} from {request.Sender}{networkSuffix} (window {windowNumber})";
+            : $"DCC {type} request #{request.Id} from {request.Sender} (window {windowNumber})";
         OnSessionEvent(new SessionEvent(
-            activeSession.State.Id,
-            activeBuffer.Value,
+            sourceSession.State.Id,
+            alertBuffer.Id,
             SessionEventKind.Status,
             text,
             DateTimeOffset.Now,
@@ -824,7 +827,7 @@ internal sealed partial class ClientApplication
         if (FindSession(request.NetworkSessionId) is not { } session) return;
         var destination = request.Offer.Type == DccRequestType.Chat
             ? DccChatBufferFor(request.Id) ?? DccNotificationBufferFor(session, request.Id)
-            : DccBuffer(session);
+            : DccNotificationBufferFor(session, request.Id);
         var fields = new Dictionary<string, string?>
         {
             ["event"] = "dcc.state",

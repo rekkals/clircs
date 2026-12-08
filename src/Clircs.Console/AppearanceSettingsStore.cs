@@ -212,6 +212,7 @@ internal sealed class AppearanceSettingsStore
             ["invite"] = "active",
             ["links"] = "status",
             ["list"] = "window",
+            ["dcc"] = "window",
             ["callerid"] = "active"
         },
         DefaultKickMessage: "default",

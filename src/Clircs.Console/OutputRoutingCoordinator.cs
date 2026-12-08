@@ -24,12 +24,13 @@ internal sealed class OutputRoutingCoordinator
             ["invite"] = OutputDestination.Active,
             ["links"] = OutputDestination.Status,
             ["list"] = OutputDestination.Dedicated,
+            ["dcc"] = OutputDestination.Dedicated,
             ["callerid"] = OutputDestination.Active
         };
 
     public static readonly IReadOnlyList<string> SettingOrder =
     [
-        "who", "whois", "whowas", "names", "ctcp", "notice", "snotice", "notify", "wallops", "invite", "links", "list", "callerid"
+        "who", "whois", "whowas", "names", "ctcp", "notice", "snotice", "notify", "wallops", "invite", "links", "list", "dcc", "callerid"
     ];
 
     private readonly object _gate = new();
