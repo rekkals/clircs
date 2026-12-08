@@ -103,7 +103,7 @@ internal sealed partial class ClientApplication
         Register("ufind", [], "Show which channel members match saved user records.", UserFindAsync);
         Register("addban", [], "Add a saved channel ban.", AddPolicyBanAsync);
         Register("remban", [], "Remove a saved ban.", RemovePolicyBanAsync);
-        Register("bans", [], "List saved network policy bans.", PolicyBansAsync);
+        Register("bans", [], "List saved channel bans.", PolicyBansAsync);
         Register("umop", [], "Op eligible users in the active channel.", UserMassOpAsync);
         Register("umdop", [], "Deop non-eligible users in the active channel.", UserMassDeopAsync);
         Register("umv", [], "Voice eligible users in the active channel.", UserMassVoiceAsync);

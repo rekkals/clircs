@@ -1038,22 +1038,85 @@ internal sealed partial class ClientApplication
         CommandInput input,
         CancellationToken cancellationToken)
     {
-        if (!TryGetUserDirectory(out _, out var directory, out var failure))
+        var target = input.Arguments.Count == 0 ? null : input.Arguments[0];
+        if (input.Arguments.Count > 1 || (target is not null && string.IsNullOrWhiteSpace(target)))
         {
-            return ValueTask.FromResult(failure);
+            return ValueTask.FromResult(CommandResult.Failure("Usage: /bans [profile|channel]"));
         }
 
-        if (input.Arguments.Count != 0)
+        var session = ActiveSession();
+        var channel = target is not null &&
+            (session?.Features.IsChannel(target) ?? (target[0] is '#' or '&' or '+' or '!'))
+            ? target
+            : null;
+
+        if (channel is not null &&
+            (channel.Length < 2 || channel.IndexOfAny([' ', ',', '\a', '\r', '\n', '\0']) >= 0))
         {
-            return ValueTask.FromResult(CommandResult.Failure("Usage: /bans"));
+            return ValueTask.FromResult(CommandResult.Failure($"'{channel}' is not a valid channel name."));
         }
 
-        var bans = directory!.PolicyBans;
-        return ValueTask.FromResult(CommandResult.Success(bans.Count == 0
-            ? "No persistent policy bans for this network."
-            : string.Join(Environment.NewLine, bans.Select(ban =>
-                $"{ban.ShortId} {ban.Mask} [{string.Join(',', ban.Channels)}]" +
-                (ban.Reason.Length == 0 ? string.Empty : $" — {ban.Reason}")))));
+        NetworkProfile? profile;
+        if (target is not null && channel is null)
+        {
+            profile = _profileStore.Find(target);
+            if (profile is null)
+            {
+                return ValueTask.FromResult(CommandResult.Failure($"No saved network profile matches '{target}'."));
+            }
+        }
+        else
+        {
+            profile = session is null ? null : ProfileFor(session);
+            if (profile is null)
+            {
+                return ValueTask.FromResult(CommandResult.Failure(
+                    "No current network profile. Use /bans <profile>."));
+            }
+        }
+
+        try
+        {
+            var directory = _userAndChannelPolicy.GetDirectory(
+                profile.Id, () => _userDirectoryStore.Load(profile.Id));
+            var bans = directory.PolicyBans;
+            if (channel is not null)
+            {
+                var mapping = session!.State.CaseMapping;
+                bans = bans.Where(ban => PolicyAppliesToChannel(ban, channel, mapping)).ToArray();
+            }
+
+            var scope = channel ?? profile.DisplayName;
+            if (bans.Count == 0)
+            {
+                return ValueTask.FromResult(CommandResult.Success($"No saved bans for {scope}"));
+            }
+
+            var rows = bans.Select(ban => (IReadOnlyList<string>)new[]
+            {
+                ban.Mask,
+                string.Join(',', ban.Channels),
+                ban.Reason
+            }).ToArray();
+
+            return ValueTask.FromResult(CommandResult.Success(new PresentationBlock(
+                $"Saved Bans: {scope}",
+                Table: new PresentationTable(
+                    ["Hostmask", "Channels", "Reason"],
+                    rows,
+                    PreserveColumns: new HashSet<int> { 0, 1 },
+                    MaximumWidths:
+                    [
+                        PresentationTable.UnboundedWidth,
+                        PresentationTable.UnboundedWidth,
+                        PresentationTable.UnboundedWidth
+                    ]))));
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or
+            InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return ValueTask.FromResult(CommandResult.Failure(exception.Message));
+        }
     }
 
     private ValueTask<CommandResult> UserMassOpAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken) =>

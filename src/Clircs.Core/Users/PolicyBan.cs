@@ -34,8 +34,6 @@ public sealed record PolicyBan
 
     public Guid Id { get; }
 
-    public string ShortId => Id.ToString("N")[..8];
-
     public string Mask { get; }
 
     public IReadOnlyList<string> Channels { get; }
