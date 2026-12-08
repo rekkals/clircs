@@ -1119,10 +1119,11 @@ internal sealed partial class ClientApplication
         if (channel.NamesSynchronized)
         {
             var nickname = member.Nickname;
+            var joinedMask = member.FullMask;
             StartSessionWork(
                 session,
                 "joined-user policies",
-                () => ApplyUserPoliciesAsync(session, channel, [(nickname, member)]));
+                () => ApplyUserPoliciesAsync(session, channel, [(nickname, member)], joinedMask));
         }
 
         if (_preferences.AnnounceUserInfoOnJoin && !new IrcNameComparer(session.State.CaseMapping).Equals(member.Nickname, session.CurrentNickname))
@@ -1177,7 +1178,8 @@ internal sealed partial class ClientApplication
     internal async Task ApplyUserPoliciesAsync(
         IrcNetworkSession session,
         ChannelState channel,
-        IEnumerable<(string Nickname, ChannelMemberState Member)> members)
+        IEnumerable<(string Nickname, ChannelMemberState Member)> members,
+        string? joinedMask = null)
     {
         var policyGate = UserPolicyGate(session, channel.Name);
         var entered = false;
@@ -1200,20 +1202,33 @@ internal sealed partial class ClientApplication
                 profile.Id,
                 () => _userDirectoryStore.Load(profile.Id));
 
+            var mapping = session.State.CaseMapping;
             var policyBans = directory.PolicyBans
-                .Where(ban => PolicyAppliesToChannel(ban, channel.Name, session.State.CaseMapping))
-                .Where(ban => !channel.Bans.Contains(ban.Mask, StringComparer.OrdinalIgnoreCase))
+                .Where(ban => PolicyAppliesToChannel(ban, channel.Name, mapping))
                 .ToArray();
+            var joinBan = joinedMask is null
+                ? null
+                : policyBans.FirstOrDefault(ban =>
+                    NetworkUserDirectory.WildcardMatches(ban.Mask, joinedMask, mapping));
+
             var appliedBans = 0;
             foreach (var ban in policyBans)
             {
-                if (!ReserveUserPolicyAction(session, channel.Name, "+b", ban.Mask)) continue;
-                await session.SendAsync(
-                    "MODE",
-                    [channel.Name, "+b", ban.Mask],
-                    IrcOutboundPriority.Automation,
-                    sessionToken);
-                appliedBans++;
+                if (channel.Bans.Contains(ban.Mask, StringComparer.OrdinalIgnoreCase)) continue;
+
+                var isJoinBan = ban.Id == joinBan?.Id;
+                if (!isJoinBan && !ReserveUserPolicyAction(session, channel.Name, "+b", ban.Mask)) continue;
+
+                if (await session.SendAutomationIfAsync(
+                    "MODE", [channel.Name, "+b", ban.Mask],
+                    () => CanEnforcePolicyBan(session, channel, directory, ban), sessionToken))
+                {
+                    appliedBans++;
+                }
+                else if (isJoinBan)
+                {
+                    joinBan = null;
+                }
             }
 
             var comparer = new IrcNameComparer(session.State.CaseMapping);
@@ -1229,6 +1244,13 @@ internal sealed partial class ClientApplication
                     !ReferenceEquals(member, currentMember) ||
                     member.FullMask is not { } mask)
                 {
+                    continue;
+                }
+
+                if (joinBan is not null && mask == joinedMask)
+                {
+                    await SendPolicyBanKickAsync(
+                        session, channel, directory, joinBan, (nickname, member, mask), sessionToken);
                     continue;
                 }
 

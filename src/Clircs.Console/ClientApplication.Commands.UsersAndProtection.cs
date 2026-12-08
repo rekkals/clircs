@@ -891,7 +891,7 @@ internal sealed partial class ClientApplication
 
         try
         {
-            var (mask, derivation) = ResolveUserMask(session!, input.Arguments[0]);
+            var (mask, _) = ResolveUserMask(session!, input.Arguments[0]);
             var channels = input.Arguments[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (channels.Any(channel => channel != "*" && !session!.Features.IsChannel(channel)))
             {
@@ -901,26 +901,91 @@ internal sealed partial class ClientApplication
             var reason = input.Arguments.Count > 2 ? string.Join(' ', input.Arguments.Skip(2)) : null;
             var ban = directory!.AddPolicyBan(mask, channels, reason);
             SaveUserDirectory(directory);
-            var enforced = 0;
-            foreach (var joined in session!.State.Channels.Where(channel => PolicyAppliesToChannel(ban, channel.Name, session.State.CaseMapping)))
+
+            var networkSession = session!;
+            foreach (var joined in networkSession.State.Channels.Where(channel =>
+                PolicyAppliesToChannel(ban, channel.Name, networkSession.State.CaseMapping)))
             {
-                if (joined.TryGetMember(session.CurrentNickname, out var self) &&
-                    HasOperatorPrivilege(session.Features, self!) &&
-                    !joined.Bans.Contains(mask, StringComparer.OrdinalIgnoreCase))
+                bool CanEnforce() => CanEnforcePolicyBan(networkSession, joined, directory, ban);
+                if (!CanEnforce()) continue;
+
+                var targets = joined.Members
+                    .Select(member => (member.Nickname, Member: member, Mask: member.FullMask))
+                    .ToArray();
+
+                if (!joined.Bans.Contains(ban.Mask, StringComparer.OrdinalIgnoreCase) &&
+                    !await networkSession.SendAutomationIfAsync(
+                        "MODE", [joined.Name, "+b", ban.Mask], CanEnforce, cancellationToken))
                 {
-                    await session.SendAsync("MODE", [joined.Name, "+b", mask], IrcOutboundPriority.Automation, cancellationToken);
-                    enforced++;
+                    continue;
+                }
+
+                foreach (var target in targets)
+                {
+                    await SendPolicyBanKickAsync(
+                        networkSession, joined, directory, ban, target, cancellationToken);
                 }
             }
 
-            return CommandResult.Success(
-                $"Added policy ban {ban.ShortId}: {ban.Mask} on {string.Join(',', ban.Channels)}; enforced in {enforced} joined channel(s)." +
-                (derivation is null ? string.Empty : $" {derivation}"));
+            var scope = ban.Channels.Contains("*")
+                ? "all channels"
+                : string.Join(", ", ban.Channels);
+            return CommandResult.Success($"Saved ban {ban.Mask} on {scope}");
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return CommandResult.Failure(exception.Message);
         }
+    }
+
+    private bool CanEnforcePolicyBan(
+        IrcNetworkSession session,
+        ChannelState channel,
+        NetworkUserDirectory directory,
+        PolicyBan ban) =>
+        session.State.TryGetChannel(channel.Name, out var currentChannel) &&
+        ReferenceEquals(channel, currentChannel) &&
+        channel.TryGetMember(session.CurrentNickname, out var self) &&
+        HasOperatorPrivilege(session.Features, self!) &&
+        ProfileFor(session)?.Id == directory.NetworkProfileId &&
+        _userAndChannelPolicy.IsCurrentDirectory(directory) &&
+        directory.PolicyBans.Any(saved => saved.Id == ban.Id);
+
+    private ValueTask<bool> SendPolicyBanKickAsync(
+        IrcNetworkSession session,
+        ChannelState channel,
+        NetworkUserDirectory directory,
+        PolicyBan ban,
+        (string Nickname, ChannelMemberState Member, string? Mask) target,
+        CancellationToken cancellationToken)
+    {
+        var mapping = session.State.CaseMapping;
+        if (target.Mask is not { } fullMask ||
+            !NetworkUserDirectory.WildcardMatches(ban.Mask, fullMask, mapping))
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        var comparer = new IrcNameComparer(mapping);
+        bool CanWrite() =>
+            CanEnforcePolicyBan(session, channel, directory, ban) &&
+            !comparer.Equals(target.Nickname, session.CurrentNickname) &&
+            channel.TryGetMember(target.Nickname, out var current) &&
+            ReferenceEquals(target.Member, current) &&
+            target.Member.FullMask == fullMask;
+
+        if (!CanWrite()) return ValueTask.FromResult(false);
+
+        var reason = ban.Reason.Length == 0 ? "Banned" : ban.Reason;
+        if (reason.IndexOfAny(['\r', '\n', '\0']) >= 0 ||
+            System.Text.Encoding.UTF8.GetByteCount($"KICK {channel.Name} {target.Nickname} :{reason}") >
+                IrcLineFramer.MaximumPayloadBytes)
+        {
+            reason = "Banned";
+        }
+
+        return session.SendAutomationIfAsync(
+            "KICK", [channel.Name, target.Nickname, reason], CanWrite, cancellationToken);
     }
 
     private ValueTask<CommandResult> RemovePolicyBanAsync(
