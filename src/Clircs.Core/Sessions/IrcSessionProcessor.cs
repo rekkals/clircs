@@ -1064,6 +1064,12 @@ public sealed class IrcSessionProcessor
                     $"{message.Parameters[1]}: {Last(message)}", now,
                     Fields(("numeric", "407"))));
                 break;
+            case "416" when message.Parameters.Count >= 2 &&
+                !string.IsNullOrWhiteSpace(Last(message)):
+                events.Add(Status(SessionEventKind.Error,
+                    string.Join(' ', message.Parameters.Skip(1)), now,
+                    Fields(("numeric", "416"))));
+                break;
             case "441" when message.Parameters.Count == 4:
                 events.Add(Status(SessionEventKind.Error,
                     $"{message.Parameters[1]} is not on {message.Parameters[2]}", now,
