@@ -101,11 +101,12 @@ public sealed class NetworkUserDirectory
         lock (_gate)
         {
             var proposed = new PolicyBan(Guid.NewGuid(), mask, channels, reason);
+            var scope = proposed.Channels.ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (_policyBans.Any(existing =>
                 existing.Mask.Equals(proposed.Mask, StringComparison.OrdinalIgnoreCase) &&
-                existing.Channels.SequenceEqual(proposed.Channels, StringComparer.OrdinalIgnoreCase)))
+                scope.SetEquals(existing.Channels)))
             {
-                throw new InvalidOperationException("An identical policy ban already exists.");
+                throw new InvalidOperationException("Ban already exists for this scope.");
             }
 
             _policyBans.Add(proposed);
@@ -113,25 +114,33 @@ public sealed class NetworkUserDirectory
         }
     }
 
-    public PolicyBan? RemovePolicyBan(string maskOrId)
+    public PolicyBan? RemovePolicyBan(string mask, IEnumerable<string> channels)
     {
+        var orderedScope = channels.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var scope = orderedScope.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         lock (_gate)
         {
             var matches = _policyBans.Where(ban =>
-                ban.Mask.Equals(maskOrId, StringComparison.OrdinalIgnoreCase) ||
-                ban.Id.ToString("N").StartsWith(maskOrId, StringComparison.OrdinalIgnoreCase)).ToArray();
+                ban.Mask.Equals(mask, StringComparison.OrdinalIgnoreCase) &&
+                scope.SetEquals(ban.Channels)).ToArray();
+
+            if (matches.Length == 0) return null;
+
             if (matches.Length > 1)
             {
-                throw new InvalidOperationException($"'{maskOrId}' matches more than one policy ban; use a longer ID.");
+                matches = matches.Where(ban =>
+                    ban.Channels.SequenceEqual(orderedScope, StringComparer.OrdinalIgnoreCase)).ToArray();
+
+                if (matches.Length != 1)
+                {
+                    throw new InvalidOperationException("More than one ban matches. Use the channel order shown in /bans.");
+                }
             }
 
-            if (matches.Length == 0)
-            {
-                return null;
-            }
-
-            _policyBans.Remove(matches[0]);
-            return matches[0];
+            var removed = matches[0];
+            _policyBans.Remove(removed);
+            return removed;
         }
     }
 

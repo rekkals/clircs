@@ -101,8 +101,8 @@ internal sealed partial class ClientApplication
         Register("pprot", [], "Configure personal protection.", PersonalProtectionAsync);
         Register("clones", [], "Find channel users sharing the same host.", ClonesAsync);
         Register("ufind", [], "Show which channel members match saved user records.", UserFindAsync);
-        Register("addban", [], "Add a network policy ban.", AddPolicyBanAsync);
-        Register("remban", [], "Remove a saved policy ban.", RemovePolicyBanAsync);
+        Register("addban", [], "Add a saved channel ban.", AddPolicyBanAsync);
+        Register("remban", [], "Remove a saved ban.", RemovePolicyBanAsync);
         Register("bans", [], "List saved network policy bans.", PolicyBansAsync);
         Register("umop", [], "Op eligible users in the active channel.", UserMassOpAsync);
         Register("umdop", [], "Deop non-eligible users in the active channel.", UserMassDeopAsync);

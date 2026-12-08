@@ -874,6 +874,20 @@ internal sealed partial class ClientApplication
         return ValueTask.FromResult(CommandResult.Success(lines.Length == 0 ? "No visible members match user records." : string.Join(Environment.NewLine, lines!)));
     }
 
+    private static string[] ParseBanScope(string scope)
+    {
+        var channels = scope.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (channels.Length == 0)
+        {
+            throw new ArgumentException("Specify a channel, a comma-separated list, or *.");
+        }
+
+        return channels;
+    }
+
+    private static string FormatBanScope(PolicyBan ban) =>
+        ban.Channels.Contains("*") ? "all channels" : string.Join(", ", ban.Channels);
+
     private async ValueTask<CommandResult> AddPolicyBanAsync(
         CommandContext context,
         CommandInput input,
@@ -892,10 +906,10 @@ internal sealed partial class ClientApplication
         try
         {
             var (mask, _) = ResolveUserMask(session!, input.Arguments[0]);
-            var channels = input.Arguments[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var channels = ParseBanScope(input.Arguments[1]);
             if (channels.Any(channel => channel != "*" && !session!.Features.IsChannel(channel)))
             {
-                return CommandResult.Failure("Policy-ban channels must be valid channel names or *.");
+                return CommandResult.Failure("Use valid channel names or *.");
             }
 
             var reason = input.Arguments.Count > 2 ? string.Join(' ', input.Arguments.Skip(2)) : null;
@@ -927,10 +941,7 @@ internal sealed partial class ClientApplication
                 }
             }
 
-            var scope = ban.Channels.Contains("*")
-                ? "all channels"
-                : string.Join(", ", ban.Channels);
-            return CommandResult.Success($"Saved ban {ban.Mask} on {scope}");
+            return CommandResult.Success($"Saved ban {ban.Mask} on {FormatBanScope(ban)}");
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
@@ -998,24 +1009,25 @@ internal sealed partial class ClientApplication
             return ValueTask.FromResult(failure);
         }
 
-        if (input.Arguments.Count != 1)
+        if (input.Arguments.Count != 2)
         {
-            return ValueTask.FromResult(CommandResult.Failure("Usage: /remban <hostmask|id>"));
+            return ValueTask.FromResult(CommandResult.Failure("Usage: /remban <hostmask> <channel[,channel...]|*>"));
         }
 
         try
         {
-            var removed = directory!.RemovePolicyBan(input.Arguments[0]);
+            var channels = ParseBanScope(input.Arguments[1]);
+            var removed = directory!.RemovePolicyBan(input.Arguments[0], channels);
             if (removed is null)
             {
-                return ValueTask.FromResult(CommandResult.Failure("No matching persistent policy ban."));
+                return ValueTask.FromResult(CommandResult.Failure("No matching ban."));
             }
 
             SaveUserDirectory(directory);
             return ValueTask.FromResult(CommandResult.Success(
-                $"Removed policy ban {removed.ShortId}. Existing live channel modes were left unchanged."));
+                $"Removed ban {removed.Mask} on {FormatBanScope(removed)}"));
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             return ValueTask.FromResult(CommandResult.Failure(exception.Message));
         }

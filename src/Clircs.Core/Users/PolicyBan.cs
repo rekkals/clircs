@@ -13,7 +13,7 @@ public sealed record PolicyBan
         mask = mask.Trim();
         if (!mask.Contains('!') || !mask.Contains('@') || mask.IndexOfAny([' ', '\r', '\n', '\0']) >= 0)
         {
-            throw new ArgumentException("Policy bans must use a nick!user@host mask without whitespace.", nameof(mask));
+            throw new ArgumentException("Ban masks must use nick!user@host without whitespace.", nameof(mask));
         }
 
         var normalizedChannels = channels.Select(channel => channel.Trim())
@@ -22,7 +22,7 @@ public sealed record PolicyBan
             .ToArray();
         if (normalizedChannels.Length == 0 || normalizedChannels.Any(channel => channel.IndexOfAny([' ', '\r', '\n', '\0']) >= 0))
         {
-            throw new ArgumentException("A policy ban requires one or more channel names (or *).", nameof(channels));
+            throw new ArgumentException("Specify one or more channels, or * for all channels.", nameof(channels));
         }
 
         Id = id;
