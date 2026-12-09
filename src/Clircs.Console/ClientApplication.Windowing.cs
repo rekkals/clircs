@@ -499,6 +499,7 @@ internal sealed partial class ClientApplication
     internal StatusBarModel BuildStatusBar(IrcNetworkSession? session, BufferState? buffer)
     {
         var fields = new List<string>();
+        var showLag = _preferences.LagMeter;
         if (session is null || buffer is null)
         {
             if (buffer is { Kind: BufferKind.Script })
@@ -508,8 +509,8 @@ internal sealed partial class ClientApplication
             }
             else
             {
-                fields.Add(ProductInfo.DisplayName);
-                fields.Add("offline");
+                fields.Add("(offline)");
+                showLag = false;
             }
         }
         else
@@ -596,7 +597,7 @@ internal sealed partial class ClientApplication
         }
 
         StatusWarning? warning = null;
-        if (_preferences.LagMeter)
+        if (showLag)
         {
             var lagDisplay = LagMeterFormatter.Format(session?.Lag ?? default);
             fields[0] += $"[Lag:{lagDisplay.Text}]";
