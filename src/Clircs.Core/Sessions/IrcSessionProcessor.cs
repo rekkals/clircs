@@ -1133,6 +1133,13 @@ public sealed class IrcSessionProcessor
                     $"You are not a channel operator in {operatorChannel}", now,
                     Fields(("numeric", "482"), ("routeActive", "true"))));
                 break;
+            case "744" when message.Parameters.Count == 3 &&
+                Features.IsChannel(message.Parameters[1]) &&
+                !string.IsNullOrWhiteSpace(Last(message)):
+                events.Add(Status(SessionEventKind.Error,
+                    $"{message.Parameters[1]}: {Last(message)}", now,
+                    Fields(("numeric", "744"))));
+                break;
             case "353":
                 if (message.Parameters.Count >= 4)
                 {
