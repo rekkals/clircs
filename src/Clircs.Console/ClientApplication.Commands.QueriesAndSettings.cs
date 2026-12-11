@@ -94,7 +94,7 @@ internal sealed partial class ClientApplication
         SendWhoisAsync(input.Arguments, includeIdle: true, cancellationToken);
 
     private ValueTask<CommandResult> WhowasAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken) =>
-        SendRoutedSimpleAsync("WHOWAS", "whowas", input.Arguments, "Usage: /whowas <nick>", cancellationToken);
+        SendRoutedSimpleAsync("WHOWAS", "whowas", input.Arguments, "Usage: /whowas <nick> [count]", cancellationToken);
 
     private ValueTask<CommandResult> MotdAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken) =>
         SendSimpleAsync("MOTD", input.Arguments, null, cancellationToken, allowEmpty: true);

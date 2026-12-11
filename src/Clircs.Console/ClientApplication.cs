@@ -134,7 +134,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["ircops"] = "/ircops [channel]",
             ["whois"] = "/whois <nick>",
             ["iwhois"] = "/iwhois <nick>",
-            ["whowas"] = "/whowas <nick>",
+            ["whowas"] = "/whowas <nick> [count]",
             ["motd"] = "/motd [server]",
             ["links"] = "/links [server-mask]",
             ["stats"] = "/stats <selector> [server]",
