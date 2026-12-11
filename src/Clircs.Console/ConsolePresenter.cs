@@ -1266,14 +1266,24 @@ internal sealed class ConsolePresenter
 
                 if (field.IsSectionHeading)
                 {
-                    var headingLeading = new string(' ', sideColumns + 1);
-                    foreach (var line in TerminalWordWrapper.Wrap(
-                        headingLeading, headingLeading, field.Label, consoleWidth, WidthMode))
+                    var headingRail = (_theme.InfoTop, _theme.InfoSide) switch
+                    {
+                        ("┌─ ", "│ ") => "├─ ",
+                        ("+-- ", "| ") => "+-- ",
+                        ("", "") => string.Empty,
+                        _ => _theme.InfoSide + " "
+                    };
+                    var headingPadding = PresentationColumns(headingRail, WidthMode)
+                        - PresentationColumns(_theme.InfoSide, WidthMode);
+                    var continuationRail = _theme.InfoSide + new string(' ', headingPadding);
+                    var headingLeading = new string(' ', sideColumns + headingPadding);
+                    var headingLines = TerminalWordWrapper.Wrap(
+                        headingLeading, headingLeading, field.Label, consoleWidth, WidthMode);
+                    for (var index = 0; index < headingLines.Count; index++)
                     {
                         if (writer.IsComplete) return;
-                        WriteSide();
-                        writer.Write(" ", _theme.Label);
-                        writer.Write(line.Text, _theme.Accent);
+                        WriteSide(index == 0 ? headingRail : continuationRail);
+                        writer.Write(headingLines[index].Text, _theme.Accent);
                         writer.EndLine();
                     }
                     continue;
@@ -1391,10 +1401,10 @@ internal sealed class ConsolePresenter
             writer.EndLine();
         }
 
-        void WriteSide()
+        void WriteSide(string? rail = null)
         {
             writer.Write(prefix, _theme.Dim);
-            writer.Write(_theme.InfoSide, _theme.Label);
+            writer.Write(rail ?? _theme.InfoSide, _theme.Label);
         }
 
         void WriteFieldValue(PresentationField field, string text, int offset)
