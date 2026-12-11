@@ -389,8 +389,7 @@ This distinction matters for resize behavior, clickable URLs, logging, and theme
 
 1. give it a stable domain name;
 2. sanitize any remote value before it crosses into application code;
-3. review every consumer and add a focused test when existing coverage and live checks would miss a specific failure;
-4. prefer a typed property or typed interpretation when several components depend on the same invariant.
+3. prefer a typed property or typed interpretation when several components depend on the same invariant.
 
 `SessionEventPresentation` is an example of consolidating commonly consumed field semantics instead of repeatedly decoding strings throughout the renderer.
 
