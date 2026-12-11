@@ -2017,9 +2017,6 @@ internal sealed partial class ClientApplication
         }
     }
 
-    internal static int? PreviousBufferNumber(int closingNumber, IEnumerable<int> openNumbers) =>
-        openNumbers.Where(number => number < closingNumber).Select(number => (int?)number).Max();
-
     private ValueTask<CommandResult> ClearAsync(
         CommandContext context,
         CommandInput input,

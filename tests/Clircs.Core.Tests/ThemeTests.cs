@@ -72,7 +72,6 @@ internal static class ThemeTests
         suite.Add("transcript continuation lines begin at the left edge", TranscriptContinuationsBeginAtLeftEdge);
         suite.Add("info field continuation lines retain their indentation", InfoFieldContinuationsRetainIndentation);
         suite.Add("window close behavior follows the active buffer kind", WindowCloseBehaviorFollowsBufferKind);
-        suite.Add("window close selects the nearest lower numbered buffer", WindowCloseSelectsPreviousNumber);
         suite.Add("status windows use a distinct not-applicable target marker", StatusWindowsUseDistinctTargetMarker);
         suite.Add("theme list separates the current theme from available themes", ThemeOverviewIsConcise);
         suite.Add("long input stays on one row and scrolls horizontally", LongInputScrollsHorizontally);
@@ -2761,13 +2760,6 @@ internal static class ThemeTests
             ClientApplication.CloseActionFor(BufferKind.Results, joinedChannel: false));
         Assert.Equal(ClientApplication.BufferCloseAction.CloseImmediately,
             ClientApplication.CloseActionFor(BufferKind.Diagnostics, joinedChannel: false));
-    }
-
-    private static void WindowCloseSelectsPreviousNumber()
-    {
-        Assert.Equal(4, ClientApplication.PreviousBufferNumber(6, [1, 2, 3, 4, 7, 9])!.Value);
-        Assert.Equal(1, ClientApplication.PreviousBufferNumber(2, [1, 3, 4])!.Value);
-        Assert.True(ClientApplication.PreviousBufferNumber(1, [2, 3]) is null);
     }
 
     private static void StatusWindowsUseDistinctTargetMarker()
