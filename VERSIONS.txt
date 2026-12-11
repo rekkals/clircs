@@ -1,5 +1,40 @@
 clircs Version History
 
+v0.9.3
+
+- Added command-line startup options to connect to a server or start one or more saved profiles.
+- Added /network hide and /network show to filter JOIN, PART, QUIT, and nick changes per channel on a saved profile. Filters apply to events as they arrive, including bouncer playback. Hidden events skip that channel's display, activity, and log.
+- Condensed /help network and kept detailed syntax in the individual help topics.
+- Made console input move and delete by grapheme, and measure input clipping and caret position in terminal columns.
+- Made message wrapping, scrollback, help boxes, grids, and tables account for Unicode column widths.
+- Made the status bar, topic bar, and script-window headers fit by terminal columns while preserving topic formatting and links.
+- Fixed width mismatches, caret flicker, and foreground colors in classic Console Host.
+- Fixed a missing first row after switching windows and kept colored background spaces visible in wrapped messages.
+- Restored the terminal after clean shutdown and sanitized text displayed in status bars and input prompts.
+- Simplified the local status bar to (offline) when no network session is open.
+- Aligned Network Profile with Network Status in /network across the built-in themes and matched the divider to the box style.
+- Fixed outbound flood control pacing and prevented automatic IRC sends from stalling incoming traffic.
+- Added /read to display UTF-8 text and IRC art or send it to a channel or query with --say. Added line selection and optional pacing.
+- Extended /stop to cancel the active read and clear queued reads in the current window.
+- Added the read script permission, clircs.read(), clircs.dataDir, and access to /read through clircs.run().
+- Delivered QUIT and NICK to scripts once per IRC event in the network status context, with affectedChannels listing the affected channel windows.
+- Added Alt+U and Alt+D as alternatives to Page Up and Page Down for scrollback.
+- Added /comchan <nick> to show common channels.
+- Preserved literal quotes in message text and reasons for the affected slash commands, while allowing quoted targets.
+- Added optional certificate authentication for secure DCC chat and transfers, with /dcc cert, the global +s user flag, and the auth.schat and auth.ssend settings.
+- Moved new partial DCC downloads into .clircs-partials and required matching transfer metadata and peer identity for resume. Partials from earlier versions need a fresh transfer.
+- Added dcc.output to route DCC file-transfer messages. The dedicated =dcc window shows live progress, and incoming alerts stay on their own network.
+- Kept /dcc list and /dcc show in the issuing window.
+- Rechecked queued join and channel protection actions before sending them so stale targets are skipped.
+- Fixed /ignore for CTCP replies and honored notice.output for private notices.
+- Kept the registration-time /nick prompt in the affected network's status window.
+- Routed /dns results to the issuing window and removed dns.output.
+- Applied saved bans to matching users already present when adding a ban and kicked matching users on join when clircs has ops.
+- Matched saved bans by hostmask and channel scope in /addban and /remban. Removed the automatic ban status summary.
+- Updated /bans to list the current or a named profile's saved bans, or filter by channel. Results show hostmask, full channel scope, and reason.
+- Documented the optional [count] in /whowas help and usage.
+- Formatted IRC server TIME replies and error numerics 402, 407, 416, 441, 501, and 744.
+
 v0.9.2
 
 - Added /set floodcontrol on|off to pace outgoing IRC traffic and help prevent excess flood disconnects.

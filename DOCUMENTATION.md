@@ -4,7 +4,7 @@ Hey! This is the (much) longer reference. If all you want to do is get shit runn
 
 ## Installation
 
-clircs runs on 64-bit Windows 10 and 11. The v0.9.2 packaged release comes as a ZIP in two versions: one with .NET 10 included and one that uses the .NET 10 Runtime already installed on your computer. If you're building clircs from source, you'll need the SDK instead.
+clircs runs on 64-bit Windows 10 and 11. The v0.9.3 packaged release comes as a ZIP in two versions: one with .NET 10 included and one that uses the .NET 10 Runtime already installed on your computer. If you're building clircs from source, you'll need the SDK instead.
 
 ### Get the Precompiled Package
 
@@ -17,7 +17,7 @@ Extract all of the ZIP's contents wherever you want and run `clircs.exe`.
 
 That's it.
 
-There is no installer for v0.9.2. Extracting the ZIP **is** the installation.
+There is no installer for v0.9.3. Extracting the ZIP **is** the installation.
 
 Except for the part about Windows ShitScreen potentially whining about it being an unknown publisher. If it says that, click More Info, then Run Anyway. Also, it may refuse to run it at all. If it does, do not, under any circumstances, disable SmartScreen system-wide on your machine. Just build it from source ... and then hope Windows will let you run **that**.
 
@@ -25,7 +25,7 @@ Except for the part about Windows ShitScreen potentially whining about it being 
 
 Get the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) first. You can't just install the Runtime.
 
-Go to the [0.9.2 release page](https://github.com/rekkals/clircs/releases/tag/v0.9.2) and download **Source code (zip)**. Extract that, get the folder with `clircs.sln` open in PowerShell and run:
+Go to the [0.9.3 release page](https://github.com/rekkals/clircs/releases/tag/v0.9.3) and download **Source code (zip)**. Extract that, get the folder with `clircs.sln` open in PowerShell and run:
 
 ```
 dotnet build clircs.sln -c Release
@@ -285,7 +285,7 @@ Scripts are optional JavaScript addons that can be loaded into clircs through Ji
 
 Loaded script state is remembered across restarts. Script data belongs to that script, script secrets use Windows-protected storage, and runtime limits stop a runaway script from blocking the client indefinitely.
 
-Script manifests declare the capabilities they request. On first load, clircs prompts once to approve the requested permissions before running the script. Approval is remembered, and newly requested permissions require another approval. Scripts receive only the APIs clircs deliberately exposes. They cannot launch programs, access the Windows registry, load unrestricted CLR or .NET APIs, open raw sockets, or make unrestricted external network connections. `clircs.run()` allows ordinary IRC automation commands without an additional permission. The `raw` permission allows `/raw` and `/quote` to send arbitrary IRC protocol commands over an existing connection. The `read` permission lets scripts read text from files your Windows account can read and run `/read` through `clircs.run()`. clircs commands for DCC, filesystem changes, configuration changes, credential management, connection management, and application administration remain unavailable to scripts.
+Script manifests declare the capabilities they request. On first load, clircs prompts once to approve the requested permissions before running the script. Approval is remembered, and newly requested permissions require another approval. Scripts receive only the APIs clircs deliberately exposes. They cannot launch programs, access the Windows registry, load unrestricted CLR or .NET APIs, open raw sockets, or make unrestricted external network connections. `clircs.run()` allows ordinary IRC automation commands without an additional permission. The `raw` permission allows `/raw` to send arbitrary IRC protocol commands over an existing connection. The `read` permission lets scripts read text from files your Windows account can read and run `/read` through `clircs.run()`. clircs commands for DCC, filesystem changes, configuration changes, credential management, connection management, and application administration remain unavailable to scripts.
 
 Scripts can append local output to existing windows or create their own background windows, with scrollback and theme-aware text styles. Script-owned windows can accept typed text through script handlers; slash commands continue to run normally. Script event handlers observe clircs's normal processing and can add output without suppressing or replacing the original event.
 

@@ -6,13 +6,9 @@ Command line IRC software (for Windows)
 
 clircs is a traditional IRC client written in C# for .NET 10. It runs in Windows Console without needing WSL or Cygwin underneath it.
 
-It is also designed to be useful out of the box. I've always disliked what I've come to call "the WordPress approach," where you get supposedly amazing software, but it doesn't do much until you install a bunch of other shit. Yes, the beauty of IRC is that it's decentralized and extensible and customizable. That's why I love it. But two things can exist at the same time, and in this case, the other thing is that some people just want to chat without learning how to script or any of that nerd crap.
+It's also designed to be useful out of the box, as opposed to taking "the WordPress approach," where you get supposedly amazing software, but it doesn't do much until you install a bunch of other shit. There are over 130 settings and more than 100 /commands, support for multiple networks, TLS, SASL, DCC (and SDCC), bouncer connectivity, channel management, flood protection, logging, basic theming, and you can add your own scripts by way of Jint.
 
 Additionally, while clircs does support some IRCv3 capabilities, it's not on board the whole "make IRC into Discord" train that's rolling through. This is "back to basics" territory.
-
-## Current Version
-
-Version 0.9.2 is a preview release, which includes typical (plus additional!) IRC commands, support for multiple networks, TLS, SASL, DCC (and SDCC), bouncer connectivity, channel management, flood protection, logging, and you can add your own scripts by way of Jint (JavaScript).
 
 ## Installing
 
@@ -20,10 +16,10 @@ clircs runs on 64-bit Windows 10 or 11. The packaged release comes as a ZIP in b
 
 ### Get the Packaged Release
 
-- **Self-contained (`clircs-v0.9.2-win-x64-self-contained.zip`):** The bigger download, with .NET 10 included. You don't have to install .NET separately, meaning this is the one to grab if you just want to run clircs.
-- **Framework-dependent (`clircs-v0.9.2-win-x64-framework-dependent.zip`):** The smaller download. It requires that you install (or have already installed) the [.NET 10 Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for Windows x64. You do not need the full Desktop Runtime or the SDK.
+- **Self-contained (`clircs-v0.9.3-win-x64-self-contained.zip`):** The bigger download, with .NET 10 included. You don't have to install .NET separately, meaning this is the one to grab if you just want to run clircs.
+- **Framework-dependent (`clircs-v0.9.3-win-x64-framework-dependent.zip`):** The smaller download. It requires that you install (or have already installed) the [.NET 10 Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for Windows x64. You do not need the full Desktop Runtime or the SDK.
 
-[Snag the ZIP](https://github.com/rekkals/clircs/releases/tag/v0.9.2) you need, extract its contents wherever you want, and run `clircs.exe`.
+[Snag the ZIP](https://github.com/rekkals/clircs/releases/tag/v0.9.3) you need, extract its contents wherever you want, and run `clircs.exe`.
 
 **HEADS UP:** Windows ShitScreen is probably going to complain about it being an unknown publisher. Just click More Info, then Run Anyway. Do NOT disable SmartScreen system-wide on your machine. If it doesn't let you Run Anyway, you can try building clircs from source instead.
 
@@ -31,7 +27,7 @@ clircs runs on 64-bit Windows 10 or 11. The packaged release comes as a ZIP in b
 
 First things first: grab the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
 
-Then head over to the [0.9.2 release page](https://github.com/rekkals/clircs/releases/tag/v0.9.2), download **Source code (zip)**, and extract it. Open PowerShell in the extracted folder where `clircs.sln` is located and run:
+Then head over to the [0.9.3 release page](https://github.com/rekkals/clircs/releases/tag/v0.9.3), download **Source code (zip)**, and extract it. Open PowerShell in the extracted folder where `clircs.sln` is located and run:
 
 ```
 dotnet build clircs.sln -c Release
@@ -98,7 +94,7 @@ clircs is free software licensed under the GNU General Public License, either ve
 
 The license for .NET 10 is in [DOTNET-LICENSE.txt](DOTNET-LICENSE.txt).
 
-Licensing notices for Jint, Acornima, and for .NET's bundled libraries can be found in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt).
+Licensing notices for Jint, Acornima, Wcwidth, and for .NET's bundled libraries can be found in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt).
 
 ## Contact
 

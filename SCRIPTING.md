@@ -98,7 +98,7 @@ The permissions below must be requested in the manifest and granted before their
 | `timers` | Create and cancel bounded one-shot timers. |
 | `output` | Print local output, look up or create windows, and write styled text to windows. |
 | `storage` | Read and write private durable string settings. |
-| `raw` | Allow `/raw` and `/quote` through `clircs.run()`. |
+| `raw` | Allow `/raw` through `clircs.run()`. |
 | `read` | Read text from any file your Windows account can read, using `clircs.read()` or `/read` through `clircs.run()`. |
 | `localnetwork` | Open text WebSockets restricted to the local machine. |
 | `secrets` | Prompt for and store values protected for the current Windows user. |
