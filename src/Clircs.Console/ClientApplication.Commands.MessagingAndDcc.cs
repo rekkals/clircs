@@ -108,7 +108,6 @@ internal sealed partial class ClientApplication
         List<string> arguments = [.. input.Arguments];
 
         var argumentsChanged = false;
-        var promptedSecretIndexes = new List<int>();
         var passwordRequests = arguments.RemoveAll(argument =>
             argument.Equals("--password", StringComparison.OrdinalIgnoreCase));
         var codeRequests = arguments.RemoveAll(argument =>
@@ -139,7 +138,6 @@ internal sealed partial class ClientApplication
             }
 
             arguments.Insert(secretPrompt.InsertAt, secret);
-            promptedSecretIndexes.Add(secretPrompt.InsertAt);
             argumentsChanged = true;
         }
 
@@ -153,20 +151,12 @@ internal sealed partial class ClientApplication
             return CommandResult.Failure($"Usage: /{input.Name} <command> [arguments]");
         }
 
-        var privacy = ServiceCommandPrivacy.Apply(
-            input.Name,
-            text,
-            arguments,
-            promptedSecretIndexes);
-
         await session.SendAtomicMessageAsync(
             target,
             text,
-            privacy.DisplayText,
+            localEchoText: null,
             cancellationToken,
             createQueryBuffer: false);
-        session.State.TryGetBuffer(target, out var destination);
-        EchoInActiveBuffer(session, SessionEventKind.Message, $"-> {target}: {privacy.DisplayText}", destination?.Id);
         return CommandResult.Success();
     }
 
