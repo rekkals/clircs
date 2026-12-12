@@ -258,7 +258,7 @@ internal static class IrcTextSegmenter
                     : style with
                     {
                         Foreground = foreground,
-                        Background = background
+                        Background = background ?? style.Background
                     };
 
             case '\u000f':

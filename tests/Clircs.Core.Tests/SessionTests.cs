@@ -2721,7 +2721,7 @@ internal static class SessionTests
     private static void TextSegmentationCarriesFormatting()
     {
         const string controls =
-            "\u000304,02\u0002\u001d\u001f\u0016";
+            "\u000308,02\u000304\u0002\u001d\u001f\u0016";
         const string plainText =
             "alpha beta gamma delta";
 

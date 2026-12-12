@@ -71,7 +71,7 @@ public static class IrcTextFormatting
                     }
                     style = foreground is null
                         ? style with { Foreground = null, Background = null }
-                        : style with { Foreground = foreground, Background = background };
+                        : style with { Foreground = foreground, Background = background ?? style.Background };
                     index = cursor - 1;
                     continue;
                 }
