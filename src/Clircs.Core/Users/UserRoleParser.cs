@@ -20,17 +20,28 @@ public static class UserRoleParser
     public static (UserRole Add, UserRole Remove) ParseChanges(string changes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(changes);
+        changes = changes.Trim();
+        if (changes[0] is not ('+' or '-'))
+        {
+            throw new ArgumentException("User flag changes must begin with + or -.");
+        }
+
         var add = UserRole.None;
         var remove = UserRole.None;
-        foreach (var token in changes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var offset = 0;
+        while (offset < changes.Length)
         {
-            if (token.Length < 2 || token[0] is not ('+' or '-'))
+            var sign = changes[offset];
+            var flagsStart = offset + 1;
+            var nextSign = changes.AsSpan(flagsStart).IndexOfAny('+', '-');
+            var flagsEnd = nextSign < 0 ? changes.Length : flagsStart + nextSign;
+            if (flagsEnd == flagsStart)
             {
-                throw new ArgumentException("User flag changes must begin with + or -.");
+                throw new ArgumentException("Each + or - must be followed by user flags.");
             }
 
-            var roles = ParseToken(token[1..]);
-            if (token[0] == '+')
+            var roles = ParseToken(changes[flagsStart..flagsEnd]);
+            if (sign == '+')
             {
                 add |= roles;
                 remove &= ~roles;
@@ -40,6 +51,8 @@ public static class UserRoleParser
                 remove |= roles;
                 add &= ~roles;
             }
+
+            offset = flagsEnd;
         }
 
         return (add, remove);

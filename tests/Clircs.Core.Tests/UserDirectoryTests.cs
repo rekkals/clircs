@@ -132,7 +132,7 @@ internal static class UserDirectoryTests
 
     private static void RoleChangesParse()
     {
-        var compact = UserRoleParser.ParseChanges("+oavf,-k");
+        var compact = UserRoleParser.ParseChanges("+oavf-k");
         Assert.True(compact.Add.HasFlag(UserRole.OperatorEligible));
         Assert.True(compact.Add.HasFlag(UserRole.AutoOp));
         Assert.True(compact.Add.HasFlag(UserRole.VoiceEligible));
@@ -140,7 +140,7 @@ internal static class UserDirectoryTests
         Assert.True(compact.Add.HasFlag(UserRole.Protected));
         Assert.True(compact.Remove.HasFlag(UserRole.KickOnJoin));
 
-        var descriptive = UserRoleParser.ParseChanges("+operator,+autoop,-friend");
+        var descriptive = UserRoleParser.ParseChanges("+operator+autoop-friend");
         Assert.True(descriptive.Add.HasFlag(UserRole.OperatorEligible));
         Assert.True(descriptive.Add.HasFlag(UserRole.AutoOp));
         Assert.True(descriptive.Remove.HasFlag(UserRole.Protected));

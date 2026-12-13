@@ -169,6 +169,11 @@ internal sealed partial class ClientApplication
 
             var changes = UserRoleParser.ParseChanges(input.Arguments[1]);
             var channel = input.Arguments.Count == 3 ? input.Arguments[2] : null;
+            if (channel is not null && (channel.Contains(',') || channel.Any(char.IsWhiteSpace)))
+            {
+                return ValueTask.FromResult(CommandResult.Failure("/chattr accepts one channel at a time."));
+            }
+
             if (channel is not null && !session!.Features.IsChannel(channel))
             {
                 return ValueTask.FromResult(CommandResult.Failure($"'{channel}' is not a channel name on this server."));

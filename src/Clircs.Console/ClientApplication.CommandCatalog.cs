@@ -289,7 +289,7 @@ internal sealed partial class ClientApplication
         ],
         "chattr" =>
         [
-            new("Flags", "Use + to add and - to remove. Separate changes with commas."),
+            new("Flags", "Use + to add flags and - to remove them."),
             new("b", "Bot: excluded from /userwall"),
             new("o", "Op: eligible for /umop"),
             new("a", "Auto-op: requires the o flag"),
@@ -299,7 +299,7 @@ internal sealed partial class ClientApplication
             new("d", "Deop: automatically remove channel operator status"),
             new("k", "Kick: kick on join"),
             new("s", "SDCC: eligible for certificate authentication (global only)"),
-            new("Example", "/chattr alice +oa,-v #clircs")
+            new("Example", "/chattr alice +oa-v #clircs")
         ],
         "ignore" =>
         [
