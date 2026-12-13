@@ -1340,11 +1340,22 @@ public sealed class IrcSessionProcessor
                 {
                     break;
                 }
+                if (message.Command.All(char.IsDigit))
+                {
+                    var skipRecipient = message.Parameters.Count > 0 &&
+                        (message.Parameters[0] == "*" || IsCurrentNickname(message.Parameters[0]));
+                    var numericText = string.Join(' ', message.Parameters.Skip(skipRecipient ? 1 : 0));
+                    if (!string.IsNullOrWhiteSpace(numericText))
+                    {
+                        events.Add(Status(SessionEventKind.Server, numericText, now));
+                    }
+
+                    break;
+                }
+
                 events.Add(Status(
                     SessionEventKind.Server,
-                    message.Command.All(char.IsDigit)
-                        ? $"[{message.Command}] {string.Join(' ', message.Parameters)}"
-                        : $"{message.Command} {string.Join(' ', message.Parameters)}",
+                    $"{message.Command} {string.Join(' ', message.Parameters)}",
                     now));
                 break;
         }
