@@ -2,15 +2,15 @@
 
 clircs scripting is a deliberately small extension system built on the embedded Jint JavaScript interpreter. An addon can add commands, observe semantic IRC events, write local output to existing or script-created windows, keep private settings, use bounded timers, and contribute small items to the window header.
 
-Scripts extend clircs's behavior. Event handlers observe its normal processing and can add output; they cannot suppress, rewrite, or reroute the original event.
+Scripts extend clircs's behavior. Event handlers observe its normal processing and can add output, but they cannot suppress, rewrite, or reroute the original event.
 
-It is narrower than mIRC scripting, a browser, Node.js, or unrestricted .NET on purpose. Scripts receive only the `clircs` APIs described here. They do not receive arbitrary filesystem access, process launching, registry access, raw sockets, unrestricted CLR access, or unrestricted Internet access.
+It is narrower than mIRC scripting, a browser, Node.js, or unrestricted .NET on purpose. Scripts use the `clircs` APIs described here. With the `read` permission, scripts can read text from files your Windows account can access. General filesystem writes, process launching, registry access, raw sockets, unrestricted CLR access, and general Internet access are outside the scripting API.
 
-Scripts are still code. A sandbox is a boundary, not a certificate of good intentions. Read a script before loading it, inspect the permissions it requests, and approve them only when you trust what it does.
+Read a script before loading it, inspect the permissions it requests, and approve them only when you trust what it does.
 
 ## Installing and Managing Scripts
 
-A script is not a package ecosystem. It is one directory containing a manifest named `clircs-script.json` and a JavaScript entry file:
+A script is not its own packaged ecosystem. It's a single directory containing a manifest named `clircs-script.json` and a JavaScript entry file:
 
 ```text
 my-script\
@@ -18,15 +18,15 @@ my-script\
   main.js
 ```
 
-User-installed scripts belong under:
+User-installed scripts go under `scripts` in the clircs data directory. The default location is:
 
 ```text
 %APPDATA%\clircs\scripts\<script-id>\
 ```
 
-clircs can also discover installed scripts under a `scripts` directory next to `clircs.exe`. The v0.9.0 release packages do not include any; the example scripts remain in the source repository. If an executable-adjacent script and a user-installed script have the same ID, the user-installed script takes precedence.
+Run `clircs --config` to find the current data directory. clircs also discovers scripts in a `scripts` directory next to `clircs.exe`. If an executable-adjacent script and a user-installed script have the same ID, the user-installed script takes precedence.
 
-Use `/script list` to inspect installed scripts. The complete management commands are:
+Use `/script list` to inspect installed scripts. The complete command list is:
 
 ```text
 /script list
@@ -47,7 +47,7 @@ Changing a permission saves the decision immediately and reloads the script if i
 
 ## Manifest
 
-A manifest tells clircs which script it is looking at, which file to execute, and which capabilities the script expects to use. Keeping that contract explicit is boring in the useful way.
+A manifest tells clircs which script it is looking at, which file to execute, and which capabilities the script expects to use.
 
 A complete manifest looks like this:
 
@@ -65,6 +65,7 @@ A complete manifest looks like this:
     "output",
     "storage",
     "raw",
+    "read",
     "localnetwork",
     "secrets",
     "ui"
@@ -85,7 +86,7 @@ The fields are:
 
 Script IDs contain 1–64 lowercase letters, digits, dots, underscores, or hyphens and must begin with a letter or digit. The entry point must remain inside the script directory and cannot exceed 256 KiB.
 
-clircs executes one classic JavaScript entry file. It does not expose Node.js, a browser DOM, `require()`, package installation, or JavaScript module loading. If an addon expects npm to be waiting nearby, it has arrived at the wrong building.
+clircs executes one classic JavaScript entry file. It does not expose Node.js, a browser DOM, `require()`, package installation, or JavaScript module loading.
 
 ## Permissions
 
@@ -100,7 +101,7 @@ The permissions below must be requested in the manifest and granted before their
 | `storage` | Read and write private durable string settings. |
 | `raw` | Allow `/raw` through `clircs.run()`. |
 | `read` | Read text from any file your Windows account can read, using `clircs.read()` or `/read` through `clircs.run()`. |
-| `localnetwork` | Open text WebSockets restricted to the local machine. |
+| `localnetwork` | Open text WebSockets using URLs with `localhost` or a loopback IP address as the host. |
 | `secrets` | Prompt for and store values protected for the current Windows user. |
 | `ui` | Contribute constrained items to the window header. |
 
@@ -118,11 +119,13 @@ Use the permission commands to inspect grants or change individual permissions:
 
 Normal allowlisted IRC automation commands through `clircs.run()` require no additional permission. The `raw` permission permits `/raw` and its `/quote` alias to send arbitrary IRC protocol commands over the existing network connection.
 
-clircs commands for DCC, filesystem changes, configuration changes, credential management, connection management, and application administration remain unavailable through `clircs.run()`. Unknown and unapproved clircs commands fail closed. Allowed commands still pass through the ordinary parser, validation, captured network/window context, command execution lane, and outbound scheduler. Scripts never receive direct access to an IRC socket.
+clircs rejects commands outside the script allowlist. This includes client commands for DCC, filesystem changes, configuration, stored credentials, connection management, and application administration. Allowed requests use the ordinary parser, validation, captured network and window context, and command execution lane. Outgoing IRC traffic uses the ordinary scheduler.
 
-Local means local here. The `localnetwork` permission permits only `ws://` and `wss://` WebSockets whose host is `localhost` or a loopback IP address. It does not permit general HTTP requests or connections to external hosts.
+The allowlist includes services commands. These may open native masked password or code prompts as part of normal command handling. Those prompts are separate from the `secrets` API.
 
-A script can test a permission without causing an error:
+For `localnetwork`, clircs checks that the URL uses `ws://` or `wss://` and that its host is `localhost` or a loopback IP address. The client disables proxy use for these connections.
+
+Use `clircs.permissions.has()` to check whether a permission is granted. The example below uses `output` to display the message.
 
 ```javascript
 if (!clircs.permissions.has("localnetwork")) {
@@ -132,7 +135,7 @@ if (!clircs.permissions.has("localnetwork")) {
 
 ## A Minimal Script
 
-Here is a complete addon with one command and no machinery it does not need.
+Here is a complete addon with one command:
 
 Create `%APPDATA%\clircs\scripts\hello\clircs-script.json`:
 
@@ -213,7 +216,7 @@ clircs.windows.write(report, [
 ]);
 ```
 
-Writes are local text. Sending IRC messages continues through `clircs.run()`. Output is stored without an automatic script-ID prefix; clircs records the originating script internally.
+Writes are local text. Sending IRC messages continues through `clircs.run()`. Output is stored without an automatic script-ID prefix, and clircs records the originating script internally.
 
 #### Presentation
 
@@ -233,7 +236,7 @@ Theme roles are `normal`, `dim`, `accent`, `label`, `message`, `highlight`, `act
 
 Fixed colors are `black`, `darkblue`, `darkgreen`, `darkcyan`, `darkred`, `darkmagenta`, `darkyellow`, `gray`, `darkgray`, `blue`, `green`, `cyan`, `red`, `magenta`, `yellow`, and `white`.
 
-Unstyled pieces inherit the write's base style. Each piece has its own IRC formatting state. Embedded IRC colors override that piece's base color; formatting resets return to its base style.
+Unstyled pieces inherit the write's base style. Each piece has its own IRC formatting state. Embedded IRC colors override that piece's base color. Formatting resets return to its base style.
 
 Output uses ordinary clircs wrapping, paging, resizing, Activity, and terminal-control filtering. One write may contain at most 4,096 characters across all pieces, including formatting codes, and at most 4,096 pieces. Existing logging settings apply when writing to a loggable window; script-created windows currently provide scrollback without transcript logging.
 
@@ -260,11 +263,11 @@ clircs.windows.onInput(windowId, input => {
 
 The handler receives `{ text, networkId, bufferId }`. The IDs identify the submitted window and its connection; `networkId` is `null` for a connection-independent window. Switching windows cannot redirect the callback or commands it requests through `clircs.run()`. Raw IRC commands still require `raw`.
 
-Text preserves spaces, quotes, and backslashes. Empty submissions are ignored; whitespace-only submissions reach the handler. A leading `//` becomes a literal `/`. Slash commands continue through ordinary clircs command processing, including `/say`, which retains its channel/query behavior.
+Text preserves spaces, quotes, and backslashes. Empty submissions are ignored. Whitespace-only submissions reach the handler. A leading `//` becomes a literal `/`. Slash commands continue through ordinary clircs command processing, including `/say`, which retains its channel/query behavior.
 
 Submitted text is not automatically echoed. Use `clircs.windows.write()` when local output is wanted. Returning `null` or `undefined` succeeds silently; `false` reports failure; other values become successful command-result text.
 
-Each window has one input handler, and only its owning script can register or clear it. Registering another handler replaces the previous one; passing `null` clears it. A script may have at most 64 input handlers.
+Each window has one input handler, and only its owning script can register or clear it. Registering another handler replaces the previous one, and passing `null` clears it. A script may have at most 64 input handlers.
 
 Closing a window removes its handler. Unloading, faulting, or reloading a script removes that instance's handlers while retaining its windows and history. Register handlers again when loading; `clircs.windows.list()` can rediscover retained windows. A window without an active handler reports an error when text is submitted.
 
@@ -370,7 +373,7 @@ The help object supports:
 
 A topic's omitted or `null` usage defaults to `/<command> <topic> [arguments]`. An empty string hides it, as in the examples topic above.
 
-Topics describe the command; they do not add subcommands or validate arguments. The command handler remains responsible for interpreting its arguments.
+Topics describe the command, but do not add subcommands or validate arguments. The command handler remains responsible for interpreting its arguments.
 
 Help is captured when the command registers. Changing the original JavaScript object afterward does not change the registered help. Reading `/help` does not execute the script's handler. Reloading replaces the help with the new registration; unloading or faulting removes it with the command.
 
@@ -393,7 +396,7 @@ clircs.on("message", event => {
 });
 ```
 
-Requires `events`. Use `"*"` to observe every semantic event kind. Current event names are:
+Subscribing to events requires `events`. The example above also uses `output` for `clircs.print()`. Use `"*"` to subscribe to all delivered semantic event kinds. Raw traffic from `/debug` stays in the debug window. Current event names are:
 
 ```text
 status server message notice action join part nick topic
@@ -417,9 +420,9 @@ Each event contains:
 
 Messages and actions retain their normal event kind when highlighted. `highlighted` is false when `/set highlight` is off or the event is replayed. Foreground highlight copies are not delivered to scripts.
 
-When present, `fields` is an object whose names depend on the event. IRC events commonly provide values such as `nick`, `user`, `host`, `channel`, `actor`, `reason`, `modes`, or request-routing identifiers. Field values are strings or `null`; scripts should check that `fields` and the particular field exist before using them.
+When present, `fields` is an object whose names depend on the event. IRC events commonly provide values such as `nick`, `username`, `host`, `channel`, `actor`, `reason`, `modes`, or request-routing identifiers. Field values are strings or `null`. Check that `fields` and the particular field exist before using them. For chat events, `fields.message` contains the message body when present. A `message` event can also be a local echo. `fields.replay === "true"` marks playback that clircs recognizes.
 
-A quit is delivered once as a `part` event with `fields.event === "quit"`. A nickname change is delivered once as a `nick` event. For both, `bufferId` points to the connection's status window and `affectedChannels` lists every affected channel, including channels where the announcement was hidden. The array is empty when no channels are affected. Ordinary joins and parts use the affected channel's window as their callback context.
+When a user quits IRC and clircs removes them from one or more tracked channels, scripts receive one `part` event with `fields.event === "quit"`. A quit with no tracked channel membership produces no callback. A nickname change is delivered once as a `nick` event. For both event types, `bufferId` points to the connection's status window and `affectedChannels` lists the affected channel windows, including those where announcements were hidden. A nickname change with no affected channels has an empty array. Ordinary joins and parts use the affected channel's window as their callback context.
 
 Use a channel's `bufferId` from `affectedChannels` with `clircs.windows.write()` to write there. `clircs.run()` uses the callback's context, so name the channel explicitly when a quit or nick handler runs a command that accepts a channel target.
 
@@ -431,13 +434,13 @@ One script may register at most 256 event handlers.
 
 ### Reading Files
 
-`clircs.read(path)` requires `read`. It returns UTF-8 text synchronously, preserves whitespace and IRC formatting, and throws on failure or files over 1 MiB. Relative paths start in the script's manifest folder. `clircs.dataDir` is the read-only path printed by `clircs --config`.
+`clircs.read(path)` requires `read`. It reads a whole UTF-8 text file synchronously, preserves whitespace and IRC formatting, and throws on failure or if the file exceeds 1 MiB. Relative paths start in the script's manifest folder. `clircs.dataDir` is the read-only path printed by `clircs --config`. The example below assumes `appearance.json` exists there.
 
 ```javascript
 const settings = JSON.parse(clircs.read(`${clircs.dataDir}/appearance.json`));
 ```
 
-With `read`, `clircs.run("/read rules.txt")` displays the file in the callback's window. Add `--say` to send it to that channel or query. Relative paths in the command start in the clircs working directory. `/stop` is user-only.
+With `read`, `clircs.run("/read rules.txt")` queues playback in the callback's window. Add `--say` to send the file to a connected channel or query. `/read` resolves relative paths from the clircs working directory and supports `--lines` for selection and `--delay` for pacing. Only the user can run `/stop`.
 
 ### Requesting clircs Commands
 
@@ -446,7 +449,7 @@ clircs.run("/notice Nick hello");
 clircs.run("/quote VERSION"); // Requires raw.
 ```
 
-Normal allowlisted commands require no additional permission. `/raw` and `/quote` require `raw`. Only slash commands are accepted. Commands are queued asynchronously using the requesting callback's network and window context. Requests without an originating network or window are rejected.
+`clircs.run()` queues a slash command and returns `undefined`. Command results and failures appear in the client. The request uses the callback's captured network and window IDs. clircs rejects requests when both IDs are absent, as they are during script initialization and WebSocket callbacks. Individual commands can require a particular destination. Normal allowlisted commands need no additional permission. `/raw` requires `raw`, and `/read` requires `read`.
 
 Despite the name, `clircs.run()` runs a clircs command. It is not a Windows shell command and cannot launch an executable.
 
@@ -454,10 +457,13 @@ Despite the name, `clircs.run()` runs a clircs command. It is not a Windows shel
 
 ```javascript
 const timerId = clircs.setTimeout(() => clircs.print("done"), 1000);
+```
+
+```javascript
 clircs.clearTimeout(timerId);
 ```
 
-Requires `timers`. Timers are one-shot and accept delays from 10 milliseconds through 24 hours. A script may have at most 256 active timers. All of its timers are canceled when it unloads or faults.
+Timers require `timers`. The example above also uses `output` for `clircs.print()`. Timers are one-shot and accept delays from 10 milliseconds through 24 hours. A script may have at most 256 active timers. All of its timers are canceled when it unloads or faults.
 
 Timers retain the network and window context in which they were created, including nested timers. If a required destination closes, the command fails visibly.
 
@@ -469,9 +475,9 @@ clircs.storage.set("key", "value");
 clircs.storage.remove("key");
 ```
 
-Requires `storage`. Keys and values are strings. Each script receives its own JSON file under `%APPDATA%\clircs\script-data`. Private means isolated from other scripts here, not encrypted.
+Requires `storage`. Keys and values are strings. The storage API uses a separate JSON file for each script under `script-data` in the clircs data directory.
 
-Keys cannot exceed 128 characters, an individual value cannot exceed 65,536 characters, and one script's complete storage file cannot exceed one MiB. Ordinary script storage is not encrypted; use the secrets API for credentials.
+Keys cannot exceed 128 characters, an individual value cannot exceed 65,536 characters, and one script's complete storage file cannot exceed 1 MiB. Ordinary script storage is plaintext. Use the secrets API for credentials.
 
 ### Windows-Protected Secrets
 
@@ -487,7 +493,7 @@ clircs.secrets.remove("password");
 
 Requires `secrets`. `prompt()` uses masked terminal input and returns `true` when a value was entered or `false` when the prompt was canceled. Time spent waiting for the user is not charged against the script's execution timeout.
 
-Secret keys contain 1–128 characters, and values cannot exceed 16,384 characters. Values are encrypted with Windows DPAPI for the current Windows user and stored under `%APPDATA%\clircs\script-secrets`. Backups contain the encrypted files, but another Windows account cannot decrypt them. Enter the secrets again after restoring under another account.
+Secret keys contain 1–128 characters, and values cannot exceed 16,384 characters. Values are encrypted with Windows DPAPI for the current Windows user and stored under `script-secrets` in the clircs data directory. Backups contain the encrypted files, but another Windows account cannot decrypt them. Enter the secrets again after restoring under another account.
 
 ### Local WebSockets
 
@@ -501,16 +507,22 @@ const socketId = clircs.local.websocket.connect(
       clircs.print(event.data);
     } else if (event.type === "error") {
       clircs.print(event.message);
+    } else if (event.type === "close") {
+      clircs.print(event.message || "WebSocket closed.");
     }
   }
 );
+```
 
+Call `close()` later, for example from a disconnect command:
+
+```javascript
 clircs.local.websocket.close(socketId);
 ```
 
-Requires `localnetwork`. This API is for local companion services, not a narrow-looking route to the wider Internet. Callback event types are `open`, `message`, `error`, and `close`. Messages are text-only and cannot exceed one MiB. Connections time out after five seconds, a script may open at most 16 WebSockets, and all of its connections close when it unloads or faults.
+WebSockets require `localnetwork`. The example also uses `output` to print messages. `connect()` returns a socket ID while the connection opens asynchronously. Wait for the `open` callback before sending. Callback event types are `open`, `message`, `error`, and `close`.
 
-Callbacks for events, timers, commands, and WebSockets are serialized for each script.
+Messages are text-only and limited to 1 MiB of UTF-8. Connection attempts time out after five seconds. A script may open up to 16 WebSockets, and clircs closes them when it unloads or faults. Failures from asynchronous sends are recorded in `/script errors`.
 
 ### Window-Header Items
 
@@ -526,13 +538,13 @@ clircs.ui.clearHeader("example");
 
 Requires `ui`. Header IDs contain 1–64 letters, digits, dots, underscores, or hyphens. A script may contribute at most 32 items.
 
-With `scope: "all"`, the item is available in every window. Supply `bufferId` to target a stable buffer explicitly. Without either option, the item uses the current callback's buffer context. `priority` is clamped from -1000 through 1000 and `minimumWidth` from 8 through 200.
+With `scope: "all"`, the item is available in every window. Supply `bufferId` to target a specific window. Without either option, the item uses the current callback's buffer. If there is no callback buffer, the item is global. `priority` is clamped from -1000 through 1000 and `minimumWidth` from 8 through 200.
 
-Header contributions are suggestions, not ownership of the terminal. The channel topic remains the primary content, and the presenter decides which auxiliary items fit at the current width. All contributions disappear when their script unloads or faults.
+clircs fits the channel topic and script items into the available width. It may shorten text or omit lower-priority items. A script’s items disappear when it unloads or faults.
 
 ## Execution Limits and Failure Isolation
 
-Every script receives its own Jint engine and serialized callback queue. The limits below are hard guardrails, not performance recommendations. Each execution is constrained to:
+Each script has its own Jint engine. Commands, window input handlers, and callbacks execute one at a time within that script. Jint is configured with these per-execution limits:
 
 - 25,000 JavaScript statements;
 - 250 milliseconds of execution time;
@@ -540,7 +552,7 @@ Every script receives its own Jint engine and serialized callback queue. The lim
 - 16 MiB of tracked memory;
 - JavaScript arrays no larger than 100,000 elements.
 
-A script also cannot queue more than 512 pending callbacks. Exceeding a hard execution or queue limit faults that script. Three consecutive ordinary handler failures also fault it.
+Events and WebSocket callbacks share a queue with a 512-item limit. Queue overflow faults the script. clircs also faults a script immediately for recognized execution-limit failures, or after three consecutive ordinary handler exceptions.
 
 Faulting a script unregisters its commands, cancels its timers, removes its header items, and closes its local WebSockets. Its script windows and their history remain available. Normal IRC processing continues. Inspect failures with:
 
@@ -556,7 +568,7 @@ The source repository contains two examples under `examples`:
 - `script-demo` demonstrates a registered command, semantic JOIN events, a bounded timer, and private storage.
 - `musikcube` is a (mostly) complete (and sort of buggy) addon that controls an already-running local musikcube WebSocket service, stores its password with Windows protection, and contributes playback information to the header.
 
-Neither example is included in the v0.9.0 release packages. They remain available in the source tree for anyone who wants to inspect or install them. See their individual README files for commands and setup.
+The release ZIPs include this guide. The example addons are available in the source tree. See their individual README files for commands and setup.
 
 ## Author Checklist
 
@@ -570,4 +582,4 @@ Before distributing a script:
 6. Keep callbacks short; use a timer or local service rather than blocking the client.
 7. Handle WebSocket `error` and `close` events.
 8. Test load, reload, unload, startup restoration, permission revocation, and service failure.
-9. Confirm `/script errors` remains empty during normal use.
+9. Check `/script errors` for new entries during normal use.
