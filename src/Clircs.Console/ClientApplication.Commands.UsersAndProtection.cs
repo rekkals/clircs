@@ -35,7 +35,7 @@ internal sealed partial class ClientApplication
             string? mask = null;
             try
             {
-                if (input.Arguments.Count == 1 && initialRoles == UserRole.None)
+                if (input.Arguments.Count == 1)
                 {
                     (mask, _) = ResolveUserMask(session!, input.Arguments[0]);
                 }
