@@ -84,6 +84,26 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
               }
               const settings = readObject(options, ["role", "color", "timestamp"], "output");
               return __clirc_windows_write(windowId, JSON.stringify({ parts, ...settings }));
+            },
+            writeBox: (windowId, title, fields) => {
+              if (typeof title !== "string" || !Array.isArray(fields) || fields.length > 4096) {
+                throw new TypeError("An info box requires a text title and an array of at most 4096 fields.");
+              }
+
+              const rows = fields.map(field => {
+                if (field === null || typeof field !== "object" || Array.isArray(field) ||
+                    Reflect.ownKeys(field).some(key => key !== "label" && key !== "value")) {
+                  throw new TypeError("Info box fields must contain label and value text.");
+                }
+                const { label, value } = field;
+                if (typeof label !== "string" || typeof value !== "string") {
+                  throw new TypeError("Info box fields must contain label and value text.");
+                }
+
+                return { label, value };
+              });
+
+              return __clirc_windows_write(windowId, JSON.stringify({ box: { title, fields: rows } }));
             }
           }),
           on: (eventName, handler) => __clirc_on(String(eventName), handler),

@@ -70,6 +70,13 @@ internal sealed partial class ScriptInstance
         using var document = JsonDocument.Parse(
             json, new JsonDocumentOptions { MaxDepth = 8 });
         var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("box", out var box))
+        {
+            ValidateWindowProperties(root, "box");
+            return new ScriptWindowOutput([]) { Presentation = ReadWindowOutputBox(box) };
+        }
+
         ValidateWindowProperties(root, "parts", "role", "color", "timestamp");
 
         if (!root.TryGetProperty("parts", out var partsElement) ||
@@ -134,6 +141,53 @@ internal sealed partial class ScriptInstance
         }
 
         return new ScriptWindowOutput(parts.ToArray(), style, timestamp);
+    }
+
+    private static PresentationBlock ReadWindowOutputBox(JsonElement box)
+    {
+        ValidateWindowProperties(box, "title", "fields");
+        if (!box.TryGetProperty("fields", out var fields) ||
+            fields.ValueKind != JsonValueKind.Array ||
+            fields.GetArrayLength() > MaximumWindowOutputParts)
+        {
+            throw new ArgumentException(
+                $"Script info boxes require an array of at most {MaximumWindowOutputParts} fields.");
+        }
+
+        var totalLength = 0;
+        var title = TerminalTextSanitizer.Sanitize(ReadBoxText(box, "title"));
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("A script info box title must contain visible text.");
+        }
+
+        var rows = new List<PresentationField>(fields.GetArrayLength());
+        foreach (var field in fields.EnumerateArray())
+        {
+            ValidateWindowProperties(field, "label", "value");
+            var label = TerminalTextSanitizer.Sanitize(ReadBoxText(field, "label"));
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                throw new ArgumentException("A script info box label must contain visible text.");
+            }
+
+            rows.Add(new PresentationField(label, ReadBoxText(field, "value")));
+        }
+
+        return new PresentationBlock(title, rows.ToArray());
+
+        string ReadBoxText(JsonElement element, string name)
+        {
+            var text = ReadWindowOutputString(element, name, required: true)!;
+            totalLength += text.Length;
+            if (totalLength > MaximumWindowOutputTextLength)
+            {
+                throw new InvalidOperationException(
+                    $"Script output cannot exceed {MaximumWindowOutputTextLength} characters per call.");
+            }
+
+            return text;
+        }
     }
 
     private static ScriptOutputStyle? ReadWindowOutputStyle(JsonElement element)

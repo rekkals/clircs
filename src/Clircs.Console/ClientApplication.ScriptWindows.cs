@@ -179,7 +179,9 @@ internal sealed partial class ClientApplication
         ScriptWindowOutput output)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scriptId);
-        var formatted = ScriptWindowOutputFormatter.Format(output);
+        var formatted = output.Presentation is null
+            ? ScriptWindowOutputFormatter.Format(output)
+            : null;
         var written = false;
 
         _applicationEvents.Dispatch(() =>
@@ -201,13 +203,14 @@ internal sealed partial class ClientApplication
                     buffer.NetworkSessionId,
                     buffer.Id,
                     SessionEventKind.Status,
-                    formatted.PlainText,
+                    formatted?.PlainText ?? string.Empty,
                     output.Timestamp ?? now,
                     new Dictionary<string, string?>
                     {
                         ["event"] = "script.output",
                         ["scriptId"] = scriptId
                     },
+                    Presentation: output.Presentation,
                     FormattedContent: formatted)
                 {
                     ReceivedAt = now

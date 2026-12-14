@@ -15,7 +15,10 @@ public sealed record ScriptOutputPart(
 public sealed record ScriptWindowOutput(
     IReadOnlyList<ScriptOutputPart> Parts,
     ScriptOutputStyle? Style = null,
-    DateTimeOffset? Timestamp = null);
+    DateTimeOffset? Timestamp = null)
+{
+    public PresentationBlock? Presentation { get; init; }
+}
 
 public sealed record ScriptWindowInfo(
     BufferId BufferId,

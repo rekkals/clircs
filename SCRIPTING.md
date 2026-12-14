@@ -195,6 +195,7 @@ All functions below, including `clircs.style()`, require `output`.
 | `clircs.windows.find(name, networkId = null)` | Looks up a complete window name in the specified connection or local scope. Returns its ID or `null`. It does not perform substring or wildcard searches. |
 | `clircs.windows.open(name, options = {})` | Creates or reuses a script-owned background window and returns its ID. The supported option is `networkId`; omitted or `null` creates a connection-independent window. |
 | `clircs.windows.write(windowId, text, options = {})` | Appends local output to that specific window. Returns `true` when stored, or `false` when the destination is unavailable or the client is shutting down. |
+| `clircs.windows.writeBox(windowId, title, fields)` | Appends a native info box to that window. Like `write()`, it returns `true` when stored or `false` when the destination is unavailable or the client is shutting down. |
 
 Window IDs use the same format as `context.bufferId` and `event.bufferId`. Connection IDs come from `context.networkId` or `event.networkId`. Treat these IDs as opaque values.
 
@@ -216,7 +217,7 @@ clircs.windows.write(report, [
 ]);
 ```
 
-Writes are local text. Sending IRC messages continues through `clircs.run()`. Output is stored without an automatic script-ID prefix, and clircs records the originating script internally.
+Window writes produce local output. Sending IRC messages continues through `clircs.run()`. Output is stored without an automatic script-ID prefix, and clircs records the originating script internally.
 
 #### Presentation
 
@@ -239,6 +240,21 @@ Fixed colors are `black`, `darkblue`, `darkgreen`, `darkcyan`, `darkred`, `darkm
 Unstyled pieces inherit the write's base style. Each piece has its own IRC formatting state. Embedded IRC colors override that piece's base color. Formatting resets return to its base style.
 
 Output uses ordinary clircs wrapping, paging, resizing, Activity, and terminal-control filtering. One write may contain at most 4,096 characters across all pieces, including formatting codes, and at most 4,096 pieces. Existing logging settings apply when writing to a loggable window; script-created windows currently provide scrollback without transcript logging.
+
+#### Info Boxes
+
+In a command handler, use `context.bufferId` to write the box to the window where the command was issued. Return `undefined` if the box is the entire reply.
+
+```javascript
+clircs.windows.writeBox(context.bufferId, "musikcube", [
+  { label: "Connection", value: "Connected" },
+  { label: "Playback", value: "Paused" }
+]);
+```
+
+clircs renders fields in array order using the current theme, with native field alignment and wrapping. The title, labels, and values are strings. The title and labels must contain visible text, and values may be empty.
+
+A box can contain up to 4,096 fields and 4,096 characters total across its title, labels, and values, including formatting codes.
 
 #### Lifetime and Failures
 
