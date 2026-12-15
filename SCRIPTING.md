@@ -591,14 +591,11 @@ Faulting a script unregisters its commands, cancels its timers, removes its head
 /script list
 ```
 
-## Examples in the Source Tree
+## Example in the Source Tree
 
-The source repository contains two examples under `examples`:
+[script-demo](examples/script-demo/README.md) demonstrates a registered command, semantic JOIN events, a bounded timer, and private storage. Its README covers setup and commands.
 
-- `script-demo` demonstrates a registered command, semantic JOIN events, a bounded timer, and private storage.
-- `musikcube` is a (mostly) complete (and sort of buggy) addon that controls an already-running local musikcube WebSocket service, stores its password with Windows protection, and contributes playback information to the header.
-
-The release ZIPs include this guide. The example addons are available in the source tree. See their individual README files for commands and setup.
+The release ZIPs include this guide.
 
 ## Author Checklist
 
