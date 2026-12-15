@@ -262,17 +262,23 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
+        var isModeShorthand = input.Arguments.Count > 0 &&
+                              input.Arguments[0].Length > 0 &&
+                              (input.Arguments[0][0] is '+' or '-') &&
+                              !session.Features.IsChannel(input.Arguments[0]);
+
+        if (isModeShorthand && ActiveBuffer()?.Kind == BufferKind.Status)
+        {
+            return CommandResult.Failure("Specify a channel or your nick for /mode.");
+        }
+
         var activeChannel = ActiveChannel();
         string[] parameters;
         if (input.Arguments.Count == 0 && activeChannel is not null)
         {
             parameters = [activeChannel];
         }
-        else if (activeChannel is not null &&
-                 input.Arguments.Count > 0 &&
-                 input.Arguments[0].Length > 0 &&
-                 (input.Arguments[0][0] is '+' or '-') &&
-                 !session.Features.IsChannel(input.Arguments[0]))
+        else if (activeChannel is not null && isModeShorthand)
         {
             parameters = [activeChannel, .. input.Arguments];
         }
