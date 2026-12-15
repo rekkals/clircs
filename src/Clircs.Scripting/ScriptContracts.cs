@@ -32,7 +32,10 @@ public sealed record ScriptCommandHelp(
 public sealed record ScriptCommandHelpTopic(
     string? Usage,
     string Description,
-    IReadOnlyList<PresentationField> Fields);
+    IReadOnlyList<PresentationField> Fields)
+{
+    public string? IndexLabel { get; init; }
+}
 
 public sealed record ScriptCommandRegistration(
     string ScriptId,

@@ -574,8 +574,28 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
                         $"Help topic '{name}' requires a nonempty description.");
                 }
 
-                if (!topics.TryAdd(name, new ScriptCommandHelpTopic(
-                    topicUsage, description, ReadHelpFields(topic.Value))))
+                var indexLabel = ReadHelpText(topic.Value, "indexLabel", MaximumHelpNameLength);
+                if (indexLabel is not null)
+                {
+                    indexLabel = TerminalTextSanitizer.Sanitize(indexLabel);
+                    if (string.IsNullOrWhiteSpace(indexLabel))
+                    {
+                        throw new InvalidOperationException(
+                            $"Help topic '{name}' requires a nonempty index label.");
+                    }
+                    if (topicUsage is not null && string.IsNullOrWhiteSpace(topicUsage))
+                    {
+                        throw new InvalidOperationException(
+                            $"Indexed help topic '{name}' requires nonempty usage text.");
+                    }
+                }
+
+                var helpTopic = new ScriptCommandHelpTopic(
+                    topicUsage, description, ReadHelpFields(topic.Value))
+                {
+                    IndexLabel = indexLabel
+                };
+                if (!topics.TryAdd(name, helpTopic))
                 {
                     throw new InvalidOperationException($"Duplicate help topic '{name}'.");
                 }

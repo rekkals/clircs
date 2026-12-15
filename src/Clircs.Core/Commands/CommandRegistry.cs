@@ -70,6 +70,8 @@ public sealed class CommandDefinition
 
     public Func<string, PresentationBlock?>? TopicHelp { get; }
 
+    public bool HasSubcommandHelpIndex { get; init; }
+
     public CommandHandler Handler { get; }
 
     public CommandArgumentMode ArgumentMode { get; }

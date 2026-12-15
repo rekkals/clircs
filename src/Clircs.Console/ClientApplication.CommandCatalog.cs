@@ -1058,9 +1058,10 @@ internal sealed partial class ClientApplication
             return ValueTask.FromResult(CommandResult.Success(new PresentationBlock(
                 "HELP:",
                 fields,
-                Summary: command.Name is "dcc" or "messages" or "network" or "autojoin"
-                    or "backup" or "logging" or "tls" or "xdcc" or "notify" or "script"
-                    or "cprot" or "pprot" or "theme"
+                Summary: command.HasSubcommandHelpIndex ||
+                    command.Name is "dcc" or "messages" or "network" or "autojoin"
+                        or "backup" or "logging" or "tls" or "xdcc" or "notify" or "script"
+                        or "cprot" or "pprot" or "theme"
                     ? $"Use /help {command.Name} <command> for details."
                     : null,
                 TitleHighlight: $"/{command.Name}")));

@@ -377,7 +377,7 @@ Users can read this help with:
 /help gr examples
 ```
 
-The command summary supplies the root Description field. clircs adds the script ID and, when topics exist, an alphabetical topic list automatically. Aliases resolve to the same help, and topic lookup ignores case.
+The command summary supplies the root Description field. clircs adds the script ID. Aliases resolve to the same help, and topic lookup ignores case.
 
 The help object supports:
 
@@ -385,9 +385,23 @@ The help object supports:
 | --- | --- |
 | `usage` | Usage text. Omitted or `null` uses `/<command> [arguments]`; an empty string hides the Usage field. |
 | `fields` | Optional array of `{ label, value }` text fields, displayed in the supplied order. |
-| `topics` | Optional object mapping topic names to help objects. Each topic requires a nonempty `description` and may provide its own `usage` and `fields`. |
+| `topics` | Optional object mapping topic names to help objects. Each topic requires a nonempty `description` and may provide its own `usage`, `fields`, and `indexLabel`. |
 
-A topic's omitted or `null` usage defaults to `/<command> <topic> [arguments]`. An empty string hides it, as in the examples topic above.
+A topic's omitted or `null` usage defaults to `/<command> <topic> [arguments]`. An empty string hides usage for a help-only topic, as in `examples` above.
+
+Set a nonblank `indexLabel` of at most 64 characters to include a topic in the parent command index. clircs shows each indexed topic's label and usage in declaration order and adds the standard help footer. Topics without an index label appear alphabetically under `Topics`.
+
+For a script command named `/music`, this topic adds a `Status` row.
+
+```javascript
+const topics = {
+  status: {
+    indexLabel: "Status",
+    usage: "/music status",
+    description: "Show connection status and the current track."
+  }
+};
+```
 
 Topics describe the command, but do not add subcommands or validate arguments. The command handler remains responsible for interpreting its arguments.
 

@@ -971,6 +971,7 @@ internal sealed partial class ClientApplication
             new("Script", registration.ScriptId)
         };
         var topics = new Dictionary<string, PresentationBlock>(StringComparer.OrdinalIgnoreCase);
+        var unindexedTopics = new List<string>();
         var help = registration.Help;
         if (help is not null)
         {
@@ -978,6 +979,15 @@ internal sealed partial class ClientApplication
             foreach (var topic in help.Topics)
             {
                 var usage = topic.Value.Usage ?? $"/{name} {topic.Key} [arguments]";
+                if (topic.Value.IndexLabel is { } label)
+                {
+                    fields.Add(new PresentationField(label, usage));
+                }
+                else
+                {
+                    unindexedTopics.Add(topic.Key);
+                }
+
                 var topicFields = new List<PresentationField>();
                 if (usage.Length > 0)
                 {
@@ -994,11 +1004,11 @@ internal sealed partial class ClientApplication
             }
         }
 
-        if (topics.Count > 0)
+        if (unindexedTopics.Count > 0)
         {
             fields.Add(new PresentationField(
                 "Topics",
-                string.Join(", ", topics.Keys.Order(StringComparer.OrdinalIgnoreCase))));
+                string.Join(", ", unindexedTopics.Order(StringComparer.OrdinalIgnoreCase))));
         }
 
         return new CommandDefinition(
@@ -1011,7 +1021,10 @@ internal sealed partial class ClientApplication
             topicHelp: topics.Count == 0
                 ? null
                 : requested => topics.GetValueOrDefault(requested),
-            argumentMode: registration.ArgumentMode);
+            argumentMode: registration.ArgumentMode)
+        {
+            HasSubcommandHelpIndex = topics.Count > unindexedTopics.Count
+        };
     }
 
     private void QueueScriptCommand(
