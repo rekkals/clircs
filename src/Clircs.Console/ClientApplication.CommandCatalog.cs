@@ -36,7 +36,7 @@ internal sealed partial class ClientApplication
         RegisterText("msg", ["m"], "Send a message to a nickname or channel.", MessageAsync);
         RegisterText("notice", ["n"], "Send a notice to a nickname or channel.", NoticeAsync);
         RegisterText("wallops", [], "Send a WALLOPS message.", WallopsAsync);
-        RegisterText("say", [], "Send text to the active channel, query, or DCC chat.", SayCommandAsync);
+        Register("say", [], "Send text to the active channel, query, or DCC chat.", SayCommandAsync, argumentMode: CommandArgumentMode.Text);
         Register("read", [], "Display or send text from a file.", ReadFileAsync);
         Register("stop", [], "Stop reads and queued chat in the current window.", StopAsync);
         RegisterText("me", [], "Send an action to the active channel, query, or DCC chat.", MeAsync);
