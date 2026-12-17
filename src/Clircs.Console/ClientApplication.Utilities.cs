@@ -473,7 +473,8 @@ internal sealed partial class ClientApplication
         _preferences.OnJoinModes,
         _preferences.FloodControl,
         AuthSchat: _preferences.AuthSchat,
-        AuthSsend: _preferences.AuthSsend);
+        AuthSsend: _preferences.AuthSsend,
+        StripCodes: _preferences.StripCodes);
 
     private void SaveAppearanceSettings() => _appearanceStore.Save(CaptureAppearanceSettings());
 
@@ -487,6 +488,7 @@ internal sealed partial class ClientApplication
         _preferences.UserModes = settings.UserModes;
         if (_themeManager.TryGet(settings.Theme, out var theme)) _presenter.SetTheme(theme!);
         _preferences.ShowHosts = settings.ShowHosts;
+        _preferences.StripCodes = settings.StripCodes;
         foreach (var route in settings.OutputRoutes)
         {
             if (TryParseOutputDestination(route.Value, out var destination))

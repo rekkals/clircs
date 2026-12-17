@@ -252,6 +252,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             _presenter.SetTheme(TerminalTheme.BuiltIns["clircs"]);
         }
         _preferences.ShowHosts = appearance.ShowHosts;
+        _preferences.StripCodes = appearance.StripCodes;
         foreach (var route in appearance.OutputRoutes)
         {
             if (_outputRouting.Supports(route.Key) && TryParseOutputDestination(route.Value, out var destination))
@@ -290,6 +291,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         _preferences.AuthSsend = appearance.AuthSsend;
         if (BanmaskFormatter.TryParse(appearance.DefaultBanmask, out var banmaskStyle)) _preferences.BanmaskStyle = banmaskStyle;
         _presenter.SetShowHosts(_preferences.ShowHosts);
+        _presenter.SetStripCodes(_preferences.StripCodes);
         _scriptManager = new ScriptManager(
             dataDirectory,
             new ScriptHostServices(

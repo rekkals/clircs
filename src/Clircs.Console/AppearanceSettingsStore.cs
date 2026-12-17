@@ -44,7 +44,8 @@ internal sealed record AppearanceSettings(
     bool OnJoinModes = false,
     bool FloodControl = true,
     bool AuthSchat = false,
-    bool AuthSsend = false);
+    bool AuthSsend = false,
+    bool StripCodes = false);
 
 internal sealed class AppearanceSettingsStore
 {
@@ -133,7 +134,8 @@ internal sealed class AppearanceSettingsStore
                 stored.OnJoinModes,
                 stored.FloodControl,
                 AuthSchat: stored.AuthSchat,
-                AuthSsend: stored.AuthSsend);
+                AuthSsend: stored.AuthSsend,
+                StripCodes: stored.StripCodes);
         }
         catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -153,6 +155,7 @@ internal sealed class AppearanceSettingsStore
             SchemaVersion = 1,
             Theme = settings.Theme,
             ShowHosts = settings.ShowHosts,
+            StripCodes = settings.StripCodes,
             AutoRejoinOnKick = settings.AutoRejoinOnKick,
             DefaultKickMessage = settings.DefaultKickMessage,
             DefaultQuitMessage = settings.DefaultQuitMessage,
@@ -227,6 +230,7 @@ internal sealed class AppearanceSettingsStore
         public int SchemaVersion { get; set; }
         public string Theme { get; set; } = "clircs";
         public bool? ShowHosts { get; set; }
+        public bool StripCodes { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? JoinHostmasks { get; set; }

@@ -246,6 +246,7 @@ internal sealed partial class ClientApplication
 
                 new("banmask", BanmaskFormatter.Name(_preferences.BanmaskStyle)),
                 new("showhosts", _preferences.ShowHosts ? "on" : "off"),
+                new("stripcodes", _preferences.StripCodes ? "on" : "off"),
                 new("clonedetect", _preferences.CloneDetection ? "on" : "off"),
                 new("kickrejoin", _preferences.AutoRejoinOnKick ? "on" : "off"),
                 new("datechange", _preferences.DateChange ? "on" : "off"),
@@ -604,6 +605,14 @@ internal sealed partial class ClientApplication
                 _presenter.SetShowHosts(showHosts);
                 value = showHosts ? "on" : "off";
                 break;
+            case "stripcodes":
+                if (!TryParseOnOff(value, out var stripCodes))
+                {
+                    return ValueTask.FromResult(CommandResult.Failure("stripcodes must be on or off."));
+                }
+                _preferences.StripCodes = stripCodes;
+                value = stripCodes ? "on" : "off";
+                break;
             default:
                 return ValueTask.FromResult(CommandResult.Failure(
                     $"Unknown setting: {requestedSetting}. Use /help set for the available settings."));
@@ -650,6 +659,14 @@ internal sealed partial class ClientApplication
             else if (setting == "datechange")
             {
                 _applicationEvents.Dispatch(() => RedrawActiveBuffer());
+            }
+            else if (setting == "stripcodes" && _preferences.StripCodes != previousSettings.StripCodes)
+            {
+                _applicationEvents.Dispatch(() =>
+                {
+                    _presenter.SetStripCodes(_preferences.StripCodes);
+                    RedrawActiveBuffer();
+                });
             }
         }
     }

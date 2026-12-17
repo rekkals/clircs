@@ -359,7 +359,7 @@ internal sealed partial class ClientApplication
         [
             new("Identity", "nickname, altnick, username, realname"),
             new("Messages", "awaymsg, kickmsg, quitmsg"),
-            new("Behavior", "banmask, showhosts, clonedetect, datechange, highlight, awaylog, kickrejoin, startup"),
+            new("Behavior", "banmask, showhosts, clonedetect, datechange, highlight, awaylog, stripcodes, kickrejoin, startup"),
             new("On join", "onjoin.users, onjoin.topic, onjoin.created, onjoin.modes, onjoin.sync"),
             new("Status bar", "status.lagmeter, status.tls, status.bouncer, status.chanmodes, status.usermodes, status.totals"),
             new("Network", "usermodes, reconnect.network, reconnect.kill, reconnect.limit, floodcontrol"),
@@ -930,6 +930,7 @@ internal sealed partial class ClientApplication
             "auth.schat" => ("[on|off]", "off", "Requires certificate authentication for secure DCC chats.", string.Empty),
             "auth.ssend" => ("[on|off]", "off", "Requires certificate authentication for secure DCC file transfers.", string.Empty),
             "showhosts" => ("[on|off]", "on", "Shows user@host on joins, parts, and quits.", string.Empty),
+            "stripcodes" => ("[on|off]", "off", "Hides IRC formatting in displayed text.", string.Empty),
             "notice.output" =>
                 ("[active|status|window]", "active", "Selects the window used for notices from users.", string.Empty),
             "snotice.output" =>
@@ -1015,6 +1016,7 @@ internal sealed partial class ClientApplication
         "auth.schat" => _preferences.AuthSchat ? "on" : "off",
         "auth.ssend" => _preferences.AuthSsend ? "on" : "off",
         "showhosts" => _preferences.ShowHosts ? "on" : "off",
+        "stripcodes" => _preferences.StripCodes ? "on" : "off",
         _ when setting.EndsWith(".output", StringComparison.Ordinal) &&
             _outputRouting.TryGetDestination(setting[..^".output".Length], out var destination) =>
                 FormatOutputDestination(destination),

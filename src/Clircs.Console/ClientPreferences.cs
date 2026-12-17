@@ -20,6 +20,7 @@ internal sealed class ClientPreferences
     public string UserModes { get; set; } = "+i";
     public string AwayMessage { get; set; } = "away";
     public bool ShowHosts { get; set; } = true;
+    public bool StripCodes { get; set; }
     public bool AutoRejoinOnKick { get; set; }
     public bool OnJoinUsers { get; set; } = true;
     public bool OnJoinTopic { get; set; } = true;

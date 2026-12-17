@@ -47,6 +47,7 @@ internal sealed class ConsolePresenter
     private bool _topicBarWasVisible;
     private TerminalTheme _theme = TerminalTheme.BuiltIns["clircs"];
     private bool _showHosts = true;
+    private bool _stripCodes;
     private bool _fullScreen;
     private bool _virtualTerminalEnabled;
     private bool _redrawing;
@@ -191,6 +192,14 @@ internal sealed class ConsolePresenter
         lock (_consoleLock)
         {
             _showHosts = showHosts;
+        }
+    }
+
+    public void SetStripCodes(bool stripCodes)
+    {
+        lock (_consoleLock)
+        {
+            _stripCodes = stripCodes;
         }
     }
 
@@ -1890,7 +1899,7 @@ internal sealed class ConsolePresenter
         {
             if (_fullScreen)
             {
-                Console.Write(FormatTopicBarRow(topicBar, _theme));
+                Console.Write(FormatTopicBarRow(topicBar, _theme, _stripCodes));
             }
             else
             {
@@ -1918,7 +1927,8 @@ internal sealed class ConsolePresenter
         Console.SetCursorPosition(Math.Min(left, width - 1), Math.Min(restoreTop, Console.BufferHeight - 1));
     }
 
-    internal static string FormatTopicBarRow(BufferHeaderLayout topicBar, TerminalTheme theme)
+    internal static string FormatTopicBarRow(
+        BufferHeaderLayout topicBar, TerminalTheme theme, bool stripCodes = false)
     {
         var output = new StringBuilder();
         if (topicBar.FormattedPrimary is { } formatted)
@@ -1930,7 +1940,8 @@ internal sealed class ConsolePresenter
                 topicBar.StyledLength,
                 theme,
                 theme.TopicForeground,
-                theme.TopicBackground);
+                theme.TopicBackground,
+                stripCodes);
         }
 
         output.Append(
@@ -1948,7 +1959,8 @@ internal sealed class ConsolePresenter
         int length,
         TerminalTheme theme,
         ConsoleColor defaultColor,
-        ConsoleColor defaultBackground)
+        ConsoleColor defaultBackground,
+        bool stripCodes)
     {
         if (length <= 0) return;
 
@@ -1961,14 +1973,12 @@ internal sealed class ConsolePresenter
             var sliceEnd = Math.Min(end, runEnd);
             if (sliceEnd > sliceStart)
             {
-                var foreground = FormattedForeground(theme, run.Style, defaultColor);
-                var background = IrcColor(run.Style.Background, defaultBackground);
-                if (run.Style.Reverse) (foreground, background) = (background, foreground);
-                if (run.Style.Bold) foreground = Brighten(foreground);
+                var (foreground, background) = FormattedColors(
+                    theme, run.Style, defaultColor, defaultBackground, stripCodes);
 
                 output.Append($"\u001b[{AnsiForeground(foreground)};{AnsiBackground(background)}m");
-                if (run.Style.Italic) output.Append("\u001b[3m");
-                if (run.Style.Underline) output.Append("\u001b[4m");
+                if (!stripCodes && run.Style.Italic) output.Append("\u001b[3m");
+                if (!stripCodes && run.Style.Underline) output.Append("\u001b[4m");
 
                 AppendHyperlinkedRange(
                     output, formatted.PlainText, sliceStart, sliceEnd - sliceStart);
@@ -2461,7 +2471,7 @@ internal sealed class ConsolePresenter
         {
             var output = new StringBuilder();
             AppendIrcFormattedRange(
-                output, formatted, start, length, _theme, defaultColor, defaultBackground);
+                output, formatted, start, length, _theme, defaultColor, defaultBackground, _stripCodes);
             Console.Write(output.ToString());
             return;
         }
@@ -2475,10 +2485,8 @@ internal sealed class ConsolePresenter
             var sliceEnd = Math.Min(end, runEnd);
             if (sliceEnd > sliceStart)
             {
-                var foreground = FormattedForeground(_theme, run.Style, defaultColor);
-                var background = IrcColor(run.Style.Background, defaultBackground);
-                if (run.Style.Reverse) (foreground, background) = (background, foreground);
-                if (run.Style.Bold) foreground = Brighten(foreground);
+                var (foreground, background) = FormattedColors(
+                    _theme, run.Style, defaultColor, defaultBackground, _stripCodes);
                 SetConsoleColorsUnsafe(foreground, background);
                 Console.Write(formatted.PlainText.AsSpan(sliceStart, sliceEnd - sliceStart));
                 ResetConsoleColorsUnsafe();
@@ -2488,16 +2496,33 @@ internal sealed class ConsolePresenter
         }
     }
 
+    private static (ConsoleColor Foreground, ConsoleColor Background) FormattedColors(
+        TerminalTheme theme,
+        IrcTextStyle style,
+        ConsoleColor defaultColor,
+        ConsoleColor defaultBackground,
+        bool stripCodes)
+    {
+        var foreground = FormattedForeground(theme, style, defaultColor, stripCodes);
+        if (stripCodes) return (foreground, defaultBackground);
+
+        var background = IrcColor(style.Background, defaultBackground);
+        if (style.Reverse) (foreground, background) = (background, foreground);
+        if (style.Bold) foreground = Brighten(foreground);
+        return (foreground, background);
+    }
+
     internal static ConsoleColor FormattedForeground(
         TerminalTheme theme,
         IrcTextStyle style,
-        ConsoleColor fallback)
+        ConsoleColor fallback,
+        bool stripCodes = false)
     {
         var baseColor = style.ForegroundRole is { } role
             ? theme.RoleColor(role)
             : style.BaseForeground ?? fallback;
 
-        return IrcColor(style.Foreground, baseColor);
+        return stripCodes ? baseColor : IrcColor(style.Foreground, baseColor);
     }
 
     internal static ConsoleColor IrcColor(int? color, ConsoleColor fallback)
