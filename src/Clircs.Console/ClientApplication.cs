@@ -119,7 +119,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["chattr"] = "/chattr <handle> <flags> [channel]",
             ["addchan"] = "/addchan <handle> <channel>",
             ["remchan"] = "/remchan <handle> <channel>",
-            ["chinfo"] = "/chinfo <handle> [channel] <text|off>",
+            ["chinfo"] = "/chinfo <handle> [channel] <text|none>",
             ["uwhois"] = "/uwhois <handle|nick>",
             ["ignore"] = "/ignore [nick|hostmask]",
             ["unignore"] = "/unignore <nick|hostmask>",
@@ -260,7 +260,6 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             }
         }
         _preferences.AutoRejoinOnKick = appearance.AutoRejoinOnKick;
-        _preferences.AnnounceUserInfoOnJoin = appearance.AnnounceUserInfoOnJoin;
         _preferences.OnJoinUsers = appearance.OnJoinUsers;
         _preferences.OnJoinTopic = appearance.OnJoinTopic;
         _preferences.OnJoinCreated = appearance.OnJoinCreated;

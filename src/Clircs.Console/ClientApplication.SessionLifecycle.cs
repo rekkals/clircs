@@ -1126,7 +1126,7 @@ internal sealed partial class ClientApplication
                 () => ApplyUserPoliciesAsync(session, channel, [(nickname, member)], joinedMask));
         }
 
-        if (_preferences.AnnounceUserInfoOnJoin && !new IrcNameComparer(session.State.CaseMapping).Equals(member.Nickname, session.CurrentNickname))
+        if (!new IrcNameComparer(session.State.CaseMapping).Equals(member.Nickname, session.CurrentNickname))
         {
             StartSessionWork(
                 session,

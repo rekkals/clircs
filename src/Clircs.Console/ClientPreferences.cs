@@ -21,7 +21,6 @@ internal sealed class ClientPreferences
     public string AwayMessage { get; set; } = "away";
     public bool ShowHosts { get; set; } = true;
     public bool AutoRejoinOnKick { get; set; }
-    public bool AnnounceUserInfoOnJoin { get; set; }
     public bool OnJoinUsers { get; set; } = true;
     public bool OnJoinTopic { get; set; } = true;
     public bool OnJoinCreated { get; set; } = true;

@@ -12,7 +12,6 @@ internal sealed record AppearanceSettings(
     bool AutoRejoinOnKick = false,
     string? DefaultKickMessage = null,
     string? DefaultQuitMessage = null,
-    bool AnnounceUserInfoOnJoin = false,
     bool HighlightNickname = true,
     string DefaultBanmask = "host",
     string? Nickname = null,
@@ -100,7 +99,6 @@ internal sealed class AppearanceSettingsStore
                 stored.AutoRejoinOnKick,
                 EmptyToNull(stored.DefaultKickMessage),
                 EmptyToNull(stored.DefaultQuitMessage),
-                stored.AnnounceUserInfoOnJoin,
                 stored.HighlightNickname,
                 banmask,
                 EmptyToNull(stored.Nickname),
@@ -158,7 +156,6 @@ internal sealed class AppearanceSettingsStore
             AutoRejoinOnKick = settings.AutoRejoinOnKick,
             DefaultKickMessage = settings.DefaultKickMessage,
             DefaultQuitMessage = settings.DefaultQuitMessage,
-            AnnounceUserInfoOnJoin = settings.AnnounceUserInfoOnJoin,
             OnJoinUsers = settings.OnJoinUsers,
             OnJoinTopic = settings.OnJoinTopic,
             OnJoinCreated = settings.OnJoinCreated,
@@ -242,7 +239,6 @@ internal sealed class AppearanceSettingsStore
         public bool AutoRejoinOnKick { get; set; }
         public string? DefaultKickMessage { get; set; }
         public string? DefaultQuitMessage { get; set; }
-        public bool AnnounceUserInfoOnJoin { get; set; }
         public bool OnJoinUsers { get; set; } = true;
         public bool OnJoinTopic { get; set; } = true;
         public bool OnJoinCreated { get; set; } = true;

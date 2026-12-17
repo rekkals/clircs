@@ -239,7 +239,7 @@ internal sealed partial class ClientApplication
 
         if (input.Arguments.Count < 2)
         {
-            return ValueTask.FromResult(CommandResult.Failure("Usage: /chinfo <handle> [channel] <text|off>"));
+            return ValueTask.FromResult(CommandResult.Failure("Usage: /chinfo <handle> [channel] <text|none>"));
         }
 
         var user = directory!.Find(input.Arguments[0]);

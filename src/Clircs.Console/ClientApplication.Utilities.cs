@@ -441,7 +441,6 @@ internal sealed partial class ClientApplication
         _preferences.AutoRejoinOnKick,
         _preferences.DefaultKickMessage,
         _preferences.DefaultQuitMessage,
-        _preferences.AnnounceUserInfoOnJoin,
         _preferences.HighlightNickname,
         BanmaskFormatter.Name(_preferences.BanmaskStyle),
         _preferences.Nickname,
@@ -496,7 +495,6 @@ internal sealed partial class ClientApplication
         _preferences.AutoRejoinOnKick = settings.AutoRejoinOnKick;
         _preferences.DefaultKickMessage = settings.DefaultKickMessage;
         _preferences.DefaultQuitMessage = settings.DefaultQuitMessage;
-        _preferences.AnnounceUserInfoOnJoin = settings.AnnounceUserInfoOnJoin;
         _preferences.OnJoinUsers = settings.OnJoinUsers;
         _preferences.OnJoinTopic = settings.OnJoinTopic;
         _preferences.OnJoinCreated = settings.OnJoinCreated;

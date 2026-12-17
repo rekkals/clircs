@@ -1419,7 +1419,6 @@ internal static class ThemeTests
             new Dictionary<string, string> { ["whois"] = "dedicated" },
             AutoRejoinOnKick: true,
             DefaultKickMessage: "lewser",
-            AnnounceUserInfoOnJoin: true,
             HighlightNickname: false,
             DefaultBanmask: "userhost",
             Nickname: "rekkals",
@@ -1450,7 +1449,6 @@ internal static class ThemeTests
         Assert.Equal("dedicated", loaded.OutputRoutes["whois"]);
         Assert.True(loaded.AutoRejoinOnKick);
         Assert.Equal("lewser", loaded.DefaultKickMessage!);
-        Assert.True(loaded.AnnounceUserInfoOnJoin);
         Assert.False(loaded.HighlightNickname);
         Assert.False(loaded.LagMeter);
         Assert.False(loaded.DateChange);

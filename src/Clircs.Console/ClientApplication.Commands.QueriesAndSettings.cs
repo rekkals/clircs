@@ -246,7 +246,6 @@ internal sealed partial class ClientApplication
 
                 new("banmask", BanmaskFormatter.Name(_preferences.BanmaskStyle)),
                 new("showhosts", _preferences.ShowHosts ? "on" : "off"),
-                new("joininfo", _preferences.AnnounceUserInfoOnJoin ? "on" : "off"),
                 new("clonedetect", _preferences.CloneDetection ? "on" : "off"),
                 new("kickrejoin", _preferences.AutoRejoinOnKick ? "on" : "off"),
                 new("datechange", _preferences.DateChange ? "on" : "off"),
@@ -467,13 +466,6 @@ internal sealed partial class ClientApplication
                         _preferences.OnJoinSync = onJoinEnabled;
                         break;
                 }
-                break;
-            case "joininfo":
-                if (!TryParseOnOff(value, out var announceInfo))
-                {
-                    return ValueTask.FromResult(CommandResult.Failure("joininfo must be on or off."));
-                }
-                _preferences.AnnounceUserInfoOnJoin = announceInfo;
                 break;
             case "kickrejoin":
                 if (!TryParseOnOff(value, out var autoRejoin))
