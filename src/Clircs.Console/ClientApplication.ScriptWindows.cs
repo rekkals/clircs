@@ -147,6 +147,26 @@ internal sealed partial class ClientApplication
             }
         }
 
+        if (buffer.Kind == BufferKind.Results)
+        {
+            var command = buffer.Name switch
+            {
+                "=wallops" => "WALLOPS",
+                "=locops" => "LOCOPS",
+                "=operwall" => "OPERWALL",
+                "=adminwall" => "ADMINWALL",
+                _ => null
+            };
+
+            if (command is not null)
+            {
+                return _outputRouting.DestinationFor("wallops") == OutputDestination.Dedicated
+                    ? SendWallopsAsync(command, text, cancellationToken)
+                    : ValueTask.FromResult(CommandResult.Failure(
+                        "Use /set wallops.output window to send plain text here."));
+            }
+        }
+
         if (buffer.Kind != BufferKind.Script)
         {
             return SayAsync(text, cancellationToken, queueIrcChat: _preferences.FloodControl);

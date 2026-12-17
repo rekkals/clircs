@@ -1688,8 +1688,18 @@ public sealed class IrcSessionProcessor
             return;
         }
 
+        var text = message.Parameters[^1];
+        string? wallopsType = text switch
+        {
+            _ when text.StartsWith("LOCOPS - ", StringComparison.Ordinal) ||
+                   text.StartsWith("SLOCOPS - ", StringComparison.Ordinal) => "locops",
+            _ when text.StartsWith("OPERWALL - ", StringComparison.Ordinal) => "operwall",
+            _ when text.StartsWith("ADMINWALL - ", StringComparison.Ordinal) => "adminwall",
+            _ => null
+        };
+
         var identity = ParsePrefix(message.Prefix);
-        var formattedText = IrcTextFormatting.Parse(message.Parameters[^1]);
+        var formattedText = IrcTextFormatting.Parse(text);
         events.Add(Event(
             _state.StatusBuffer,
             SessionEventKind.Notice,
@@ -1701,6 +1711,7 @@ public sealed class IrcSessionProcessor
                 ("username", identity.Username),
                 ("host", identity.Host),
                 ("message", formattedText.PlainText),
+                ("wallopsType", wallopsType),
                 ("outputFamily", "wallops"),
                 ("routeConfigured", "true")),
             formattedContent: formattedText));

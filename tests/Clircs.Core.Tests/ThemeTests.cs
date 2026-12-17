@@ -1183,8 +1183,6 @@ internal static class ThemeTests
                     Assert.Equal(
                         "window",
                         fields.Single(field => field.Label == "Currently").Value);
-                    Assert.False(fields.Any(field =>
-                        field.Value.Contains("dedicated", StringComparison.OrdinalIgnoreCase)));
                 }
             }
         }

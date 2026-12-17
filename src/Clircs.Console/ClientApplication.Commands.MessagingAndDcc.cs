@@ -68,26 +68,31 @@ internal sealed partial class ClientApplication
         return CommandResult.Success();
     }
 
-    private async ValueTask<CommandResult> WallopsAsync(
+    private ValueTask<CommandResult> WallopsAsync(
         CommandContext context,
         CommandInput input,
         CancellationToken cancellationToken)
     {
         if (input.RawArguments.Length == 0)
         {
-            return CommandResult.Failure("Usage: /wallops <message>");
+            return ValueTask.FromResult(CommandResult.Failure("Usage: /wallops <message>"));
         }
 
+        return SendWallopsAsync("WALLOPS", input.RawArguments, cancellationToken);
+    }
+
+    private async ValueTask<CommandResult> SendWallopsAsync(
+        string command,
+        string text,
+        CancellationToken cancellationToken)
+    {
         var session = RequireSession(out var failure);
         if (session is null)
         {
             return failure;
         }
 
-        await session.SendAsync(
-            "WALLOPS",
-            [input.RawArguments],
-            cancellationToken: cancellationToken);
+        await session.SendAsync(command, [text], cancellationToken: cancellationToken);
         return CommandResult.Success();
     }
 

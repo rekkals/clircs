@@ -757,12 +757,15 @@ internal sealed partial class ClientApplication
             if (sessionEvent.Fields.GetValueOrDefault("routeConfigured") != "true") return sessionEvent;
             var routeSession = _liveSessions.Find(sessionEvent.NetworkSessionId);
             var configured = _outputRouting.DestinationFor(family);
+            var dedicatedFamily = family.Equals("wallops", StringComparison.OrdinalIgnoreCase)
+                ? sessionEvent.Fields.GetValueOrDefault("wallopsType") ?? family
+                : family;
             destination = configured switch
             {
                 OutputDestination.Active when routeSession is not null &&
                     _windowStates.ActiveBufferFor(routeSession.State.Id) is { } active => active,
                 OutputDestination.Dedicated => routeSession?.State
-                    .GetOrCreateBuffer(BufferKind.Results, $"={family}").Id ?? sessionEvent.BufferId,
+                    .GetOrCreateBuffer(BufferKind.Results, $"={dedicatedFamily}").Id ?? sessionEvent.BufferId,
                 _ => routeSession?.State.StatusBuffer.Id ?? sessionEvent.BufferId
             };
             AssignBufferNumberUnsafe(destination);

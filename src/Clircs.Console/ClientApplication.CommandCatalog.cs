@@ -938,7 +938,7 @@ internal sealed partial class ClientApplication
             "notify.output" =>
                 ("[active|status|window]", "status", "Selects the window used for notify online/offline announcements.", string.Empty),
             "wallops.output" =>
-                ("[active|status|window]", "active", "Selects the window used for incoming WALLOPS messages.", string.Empty),
+                ("[active|status|window]", "active", "Routes incoming WALLOPS. Use window to split them by type and send by typing plain text in the matching window.", string.Empty),
             "callerid.output" =>
                 ("[active|status|window]", "active", "Selects the window used for caller-ID notifications.", string.Empty),
             "list.output" =>
