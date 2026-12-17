@@ -20,7 +20,7 @@ internal sealed class OutputRoutingCoordinator
             ["notice"] = OutputDestination.Active,
             ["snotice"] = OutputDestination.Status,
             ["notify"] = OutputDestination.Status,
-            ["wallops"] = OutputDestination.Active,
+            ["wallops"] = OutputDestination.Status,
             ["invite"] = OutputDestination.Active,
             ["links"] = OutputDestination.Status,
             ["list"] = OutputDestination.Dedicated,

@@ -130,7 +130,7 @@ internal static class ProtocolRoutingTests
         var routing = new OutputRoutingCoordinator();
         Assert.Equal(OutputDestination.Active, routing.DestinationFor("whois"));
         Assert.Equal(OutputDestination.Dedicated, routing.DestinationFor("list"));
-        Assert.Equal(OutputDestination.Active, routing.DestinationFor("wallops"));
+        Assert.Equal(OutputDestination.Status, routing.DestinationFor("wallops"));
         Assert.True(routing.TrySetDestination("whois", OutputDestination.Status));
         Assert.Equal(OutputDestination.Status, routing.DestinationFor("whois"));
         Assert.True(routing.TrySetDestination("wallops", OutputDestination.Dedicated));
