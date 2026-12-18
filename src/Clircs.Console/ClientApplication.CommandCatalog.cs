@@ -460,7 +460,7 @@ internal sealed partial class ClientApplication
                 "Reload a script"),
             "errors" => (
                 "/script errors",
-                "Show recent script errors"),
+                "Show current manifest problems and recent script failures"),
             "permissions" => (
                 "/script permissions [id]",
                 "Show or change script permissions"),

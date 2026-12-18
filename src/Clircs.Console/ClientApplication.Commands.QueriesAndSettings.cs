@@ -909,11 +909,45 @@ internal sealed partial class ClientApplication
 
                 case "errors":
                 {
+                    var fields = new List<PresentationField>();
+                    try
+                    {
+                        var manifestIssues = _scriptManager.GetManifestIssues();
+                        if (manifestIssues.Count > 0)
+                        {
+                            fields.Add(PresentationField.Section("Invalid manifests"));
+                            foreach (var (path, message) in manifestIssues.OrderBy(
+                                issue => issue.Key, StringComparer.OrdinalIgnoreCase))
+                            {
+                                fields.Add(new("File", TerminalTextSanitizer.Sanitize(path)));
+                                fields.Add(new("Issue", TerminalTextSanitizer.Sanitize(message)));
+                            }
+                        }
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        fields.Add(new("Manifest scan", TerminalTextSanitizer.Sanitize(exception.Message)));
+                    }
+
                     var errors = _scriptManager.Errors.TakeLast(20).ToArray();
-                    return errors.Length == 0
-                        ? CommandResult.Success("No script errors recorded.")
-                        : CommandResult.Success(string.Join(Environment.NewLine, errors.Select(error =>
-                            $"{error.Timestamp:u} {error.ScriptId} {error.Operation}: {error.Message}")));
+                    if (errors.Length > 0)
+                    {
+                        fields.Add(PresentationField.Section("Recent script failures", blankLineBefore: fields.Count > 0));
+                        var today = DateTime.Today;
+                        foreach (var error in errors)
+                        {
+                            var occurredAt = error.Timestamp.ToLocalTime();
+                            var timeFormat = occurredAt.Date == today ? "HH:mm:ss" : "yyyy-MM-dd HH:mm:ss";
+                            var detail = $"{error.ScriptId} ({error.Operation}): {error.Message}";
+                            fields.Add(new(
+                                occurredAt.ToString(timeFormat, CultureInfo.InvariantCulture),
+                                TerminalTextSanitizer.Sanitize(detail)));
+                        }
+                    }
+
+                    return fields.Count == 0
+                        ? CommandResult.Success("No script errors.")
+                        : CommandResult.Success(new PresentationBlock("Script Errors", Fields: fields));
                 }
 
                 case "permissions" when input.Arguments.Count is 1 or 2:

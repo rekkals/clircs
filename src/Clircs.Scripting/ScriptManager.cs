@@ -52,6 +52,13 @@ public sealed partial class ScriptManager : IAsyncDisposable
         }
     }
 
+    public IReadOnlyDictionary<string, string> GetManifestIssues()
+    {
+        var issues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _ = Discover(issues);
+        return issues;
+    }
+
     public IReadOnlyList<ScriptInfo> List()
     {
         var discovered = Discover();
@@ -259,7 +266,8 @@ public sealed partial class ScriptManager : IAsyncDisposable
         }
     }
 
-    private Dictionary<string, DiscoveredScript> Discover()
+    private Dictionary<string, DiscoveredScript> Discover(
+        Dictionary<string, string>? manifestIssues = null)
     {
         var scripts = new Dictionary<string, DiscoveredScript>(StringComparer.OrdinalIgnoreCase);
         var roots = new[] { _scriptsDirectory, _installedScriptsDirectory }
@@ -286,7 +294,7 @@ public sealed partial class ScriptManager : IAsyncDisposable
                 }
                 catch (Exception exception) when (exception is JsonException or InvalidDataException or ArgumentException)
                 {
-                    RecordError(new ScriptError(DateTimeOffset.UtcNow, Path.GetFileName(directory), "manifest", exception.Message));
+                    manifestIssues?.TryAdd(manifestPath, exception.Message);
                 }
             }
         }

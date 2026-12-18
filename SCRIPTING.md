@@ -44,7 +44,7 @@ Successful loads and explicit unloads are remembered immediately. clircs restore
 
 Changing a permission saves the decision immediately and reloads the script if it is loaded. If approval for additional permissions is declined during that reload, the permission change remains saved and the script stays unloaded.
 
-`/script errors` shows the 20 most recent recorded errors from the current clircs process.
+`/script errors` shows the full path and first problem found for each invalid manifest. It also shows up to 20 recent script failures from the current clircs process.
 
 ## Manifest
 
