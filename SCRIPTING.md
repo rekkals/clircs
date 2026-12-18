@@ -26,10 +26,11 @@ User-installed scripts go under `scripts` in the clircs data directory. The defa
 
 Run `clircs --config` to find the current data directory. clircs also discovers scripts in a `scripts` directory next to `clircs.exe`. If an executable-adjacent script and a user-installed script have the same ID, the user-installed script takes precedence.
 
-Use `/script list` to inspect installed scripts. The complete command list is:
+Use `/script list` to find installed scripts and `/script info <id>` to see a script's details, including its full lists of requested and granted permissions.
 
 ```text
 /script list
+/script info <id>
 /script load <id>
 /script unload <id>
 /script reload <id>

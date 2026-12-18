@@ -341,6 +341,7 @@ internal sealed partial class ClientApplication
         "script" =>
         [
             new("View list", "/script list"),
+            new("Script info", "/script info <id>"),
             new("Load script", "/script load <id>"),
             new("Unload script", "/script unload <id>"),
             new("Reload script", "/script reload <id>"),
@@ -445,6 +446,9 @@ internal sealed partial class ClientApplication
             "list" => (
                 "/script list",
                 "List installed scripts"),
+            "info" => (
+                "/script info <id>",
+                "Show script details and permissions"),
             "load" => (
                 "/script load <id>",
                 "Load a script"),
@@ -475,7 +479,7 @@ internal sealed partial class ClientApplication
                 "Set permission",
                 "/script permissions <id> <permission> <on|off>"));
         }
-        if (topic is "load" or "unload" or "reload" or "permissions")
+        if (topic is "info" or "load" or "unload" or "reload" or "permissions")
         {
             fields.Add(new("ID", "Script ID from /script list"));
         }

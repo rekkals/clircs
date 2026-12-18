@@ -868,6 +868,28 @@ internal sealed partial class ClientApplication
                             ])));
                 }
 
+                case "info" when input.Arguments.Count == 2:
+                {
+                    var scriptId = input.Arguments[1];
+                    var script = _scriptManager.List().FirstOrDefault(candidate =>
+                        candidate.Id.Equals(scriptId, StringComparison.OrdinalIgnoreCase));
+                    if (script is null)
+                    {
+                        return CommandResult.Failure($"Script '{scriptId}' was not found.");
+                    }
+
+                    return CommandResult.Success(new PresentationBlock(
+                        "Script Info",
+                        [
+                            new("ID", script.Id),
+                        new("Name", script.Name),
+                        new("Version", script.Version),
+                        new("Status", script.Status),
+                        new("Requested", FormatPermissions(script.RequestedPermissions, ", ")),
+                        new("Granted", FormatPermissions(script.GrantedPermissions, ", "))
+                        ]));
+                }
+
                 case "load" when input.Arguments.Count == 2:
                 {
                     var script = await _scriptManager.LoadAsync(input.Arguments[1], cancellationToken);
@@ -952,13 +974,13 @@ internal sealed partial class ClientApplication
         }
 
         return CommandResult.Failure(
-            "Usage: /script <list|load|unload|reload|errors|permissions> [arguments]");
+            "Usage: /script <list|info|load|unload|reload|errors|permissions> [arguments]");
     }
 
-    private static string FormatPermissions(IReadOnlyList<ScriptPermission> permissions) =>
+    private static string FormatPermissions(IReadOnlyList<ScriptPermission> permissions, string separator = ",") =>
         permissions.Count == 0
             ? "none"
-            : string.Join(',', permissions.Select(FormatPermission));
+            : string.Join(separator, permissions.Select(FormatPermission));
 
     private static string FormatPermission(ScriptPermission permission) => permission.ToString().ToLowerInvariant();
 
