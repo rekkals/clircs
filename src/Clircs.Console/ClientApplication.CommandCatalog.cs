@@ -365,7 +365,7 @@ internal sealed partial class ClientApplication
             new("Status bar", "status.lagmeter, status.tls, status.bouncer, status.chanmodes, status.usermodes, status.totals"),
             new("Network", "usermodes, reconnect.network, reconnect.kill, reconnect.limit, floodcontrol"),
             new("DCC", "dcc.address, dcc.ports, dcc.downloads, xdcc.auto, auth.schat, auth.ssend"),
-            new("Routing", "who.output, whois.output, whowas.output, names.output, ctcp.output, notice.output, snotice.output, notify.output, wallops.output, invite.output, links.output, list.output, dcc.output, callerid.output")
+            new("Display", "who.display, whois.display, whowas.display, names.display, ctcp.display, notice.display, snotice.display, notify.display, wallops.display, invite.display, links.display, list.display, dcc.display, callerid.display")
         ],
         "cprot" =>
         [
@@ -935,33 +935,33 @@ internal sealed partial class ClientApplication
             "auth.ssend" => ("[on|off]", "off", "Requires certificate authentication for secure DCC file transfers.", string.Empty),
             "showhosts" => ("[on|off]", "on", "Shows user@host on joins, parts, and quits.", string.Empty),
             "stripcodes" => ("[on|off]", "off", "Hides IRC formatting in displayed text.", string.Empty),
-            "notice.output" =>
+            "notice.display" =>
                 ("[active|status|window]", "active", "Selects the window used for notices from users.", string.Empty),
-            "snotice.output" =>
+            "snotice.display" =>
                 ("[active|status|window]", "status", "Selects the window used for server notices.", string.Empty),
-            "notify.output" =>
+            "notify.display" =>
                 ("[active|status|window]", "status", "Selects the window used for notify online/offline announcements.", string.Empty),
-            "wallops.output" =>
+            "wallops.display" =>
                 ("[active|status|window]", "status", "Routes incoming WALLOPS. Use window to split them by type and send by typing plain text in the matching window.", string.Empty),
-            "callerid.output" =>
+            "callerid.display" =>
                 ("[active|status|window]", "active", "Selects the window used for caller-ID notifications.", string.Empty),
-            "list.output" =>
+            "list.display" =>
                 ("[active|status|window]", "window", "Selects the window used for channel-list results.", string.Empty),
-            "dcc.output" =>
+            "dcc.display" =>
                 ("[active|status|window]", "window", "Selects the window used for DCC file transfers. Use window for live progress.", string.Empty),
-            "who.output" =>
+            "who.display" =>
                 ("[active|status|window]", "active", "Selects the window used for /who and /ircops results.", string.Empty),
-            "whois.output" =>
+            "whois.display" =>
                 ("[active|status|window]", "active", "Selects the window used for WHOIS results.", string.Empty),
-            "whowas.output" =>
+            "whowas.display" =>
                 ("[active|status|window]", "active", "Selects the window used for WHOWAS results.", string.Empty),
-            "names.output" =>
+            "names.display" =>
                 ("[active|status|window]", "active", "Selects the window used for /names results.", string.Empty),
-            "ctcp.output" =>
+            "ctcp.display" =>
                 ("[active|status|window]", "active", "Selects the window used for CTCP requests and replies.", string.Empty),
-            "invite.output" =>
+            "invite.display" =>
                 ("[active|status|window]", "active", "Selects the window used for channel invitations and confirmations.", string.Empty),
-            "links.output" =>
+            "links.display" =>
                 ("[active|status|window]", "status", "Selects the window used for server-link listings.", string.Empty),
             _ => default
         };
@@ -1021,8 +1021,8 @@ internal sealed partial class ClientApplication
         "auth.ssend" => _preferences.AuthSsend ? "on" : "off",
         "showhosts" => _preferences.ShowHosts ? "on" : "off",
         "stripcodes" => _preferences.StripCodes ? "on" : "off",
-        _ when setting.EndsWith(".output", StringComparison.Ordinal) &&
-            _outputRouting.TryGetDestination(setting[..^".output".Length], out var destination) =>
+        _ when setting.EndsWith(".display", StringComparison.Ordinal) &&
+            _outputRouting.TryGetDestination(setting[..^".display".Length], out var destination) =>
                 FormatOutputDestination(destination),
         _ => null
     };

@@ -1176,9 +1176,9 @@ internal static class ThemeTests
                 await using var application = new ClientApplication();
                 foreach (var family in OutputRoutingCoordinator.SettingOrder)
                 {
-                    var fields = application.SettingHelp($"{family}.output")!.Fields!;
+                    var fields = application.SettingHelp($"{family}.display")!.Fields!;
                     Assert.Equal(
-                        $"/set {family}.output [active|status|window]",
+                        $"/set {family}.display [active|status|window]",
                         fields.Single(field => field.Label == "Usage").Value);
                     Assert.Equal(
                         "window",
@@ -1217,11 +1217,11 @@ internal static class ThemeTests
             {
                 Assert.Equal(
                     "window",
-                    application.SettingHelp("notice.output")!.Fields!
+                    application.SettingHelp("notice.display")!.Fields!
                         .Single(field => field.Label == "Currently").Value);
                 Assert.Equal(
                     "status",
-                    application.SettingHelp("snotice.output")!.Fields!
+                    application.SettingHelp("snotice.display")!.Fields!
                         .Single(field => field.Label == "Currently").Value);
             }
 
@@ -1250,11 +1250,11 @@ internal static class ThemeTests
                 await using var application = new ClientApplication();
                 Assert.Equal(
                     item.Notice,
-                    application.SettingHelp("notice.output")!.Fields!
+                    application.SettingHelp("notice.display")!.Fields!
                         .Single(field => field.Label == "Currently").Value);
                 Assert.Equal(
                     item.ServerNotice,
-                    application.SettingHelp("snotice.output")!.Fields!
+                    application.SettingHelp("snotice.display")!.Fields!
                         .Single(field => field.Label == "Currently").Value);
             }
         }
@@ -1277,8 +1277,8 @@ internal static class ThemeTests
             Assert.Equal("/set kickrejoin", kickRejoin.TitleHighlight!);
             Assert.True(kickRejoin.Fields!.Any(field => field.Label == "Description" && field.Value.Contains("rejoins", StringComparison.Ordinal)));
             Assert.True(kickRejoin.Fields!.Any(field => field.Label == "Currently" && field.Value == "off"));
-            Assert.Equal("/set list.output", application.SettingHelp("list.output")!.TitleHighlight!);
-            Assert.True(application.SettingHelp("list.output")!.Fields!
+            Assert.Equal("/set list.display", application.SettingHelp("list.display")!.TitleHighlight!);
+            Assert.True(application.SettingHelp("list.display")!.Fields!
                 .Any(field => field.Label == "Currently" && field.Value == "window"));
             Assert.Equal("/set showhosts", application.SettingHelp("showhosts")!.TitleHighlight!);
             Assert.True(application.SettingHelp("hostmasks") is null);
@@ -1286,8 +1286,8 @@ internal static class ThemeTests
             Assert.True(application.SettingHelp("hostmasks.quit") is null);
             Assert.True(application.SettingHelp("hostmasks.join") is null);
 
-            Assert.True(application.SettingHelp("lol.output") is null);
-            Assert.True(application.SettingHelp(".output") is null);
+            Assert.True(application.SettingHelp("lol.display") is null);
+            Assert.True(application.SettingHelp(".display") is null);
             Assert.True(application.SettingHelp("hostmaskslol") is null);
             Assert.True(application.SettingHelp("hostmasks.lol") is null);
             Assert.True(application.SettingHelp("reconnect.network")!.Fields!
@@ -2409,7 +2409,7 @@ internal static class ThemeTests
             new("Client Settings",
                 Fields: Enumerable.Range(0, 35)
                     .Select(index => new PresentationField(
-                        index == 34 ? "callerid.output" : $"setting{index:00}",
+                        index == 34 ? "callerid.display" : $"setting{index:00}",
                         index == 10 ? new string('x', 180) : $"value{index:00}"))
                     .ToArray()),
             new("Users",

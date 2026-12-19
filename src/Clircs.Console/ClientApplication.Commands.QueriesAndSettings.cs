@@ -282,7 +282,7 @@ internal sealed partial class ClientApplication
             fields.AddRange(OutputRoutingCoordinator.SettingOrder
                 .Where(_outputRouting.Supports)
                 .Select(key => new PresentationField(
-                    $"{key}.output",
+                    $"{key}.display",
                     FormatOutputDestination(_outputRouting.DestinationFor(key)))));
             return ValueTask.FromResult(CommandResult.Success(
                 new PresentationBlock("Client Settings", fields, AutoFieldColumns: true)));
@@ -571,20 +571,20 @@ internal sealed partial class ClientApplication
 
                 value = requireCertificate ? "on" : "off";
                 break;
-            case "who.output":
-            case "whois.output":
-            case "whowas.output":
-            case "names.output":
-            case "ctcp.output":
-            case "notice.output":
-            case "snotice.output":
-            case "notify.output":
-            case "wallops.output":
-            case "invite.output":
-            case "links.output":
-            case "list.output":
-            case "dcc.output":
-            case "callerid.output":
+            case "who.display":
+            case "whois.display":
+            case "whowas.display":
+            case "names.display":
+            case "ctcp.display":
+            case "notice.display":
+            case "snotice.display":
+            case "notify.display":
+            case "wallops.display":
+            case "invite.display":
+            case "links.display":
+            case "list.display":
+            case "dcc.display":
+            case "callerid.display":
                 if (!TryParseOutputDestination(value, out var destination))
                 {
                     return ValueTask.FromResult(CommandResult.Failure(
@@ -592,7 +592,7 @@ internal sealed partial class ClientApplication
                 }
 
                 _outputRouting.TrySetDestination(
-                    setting[..^".output".Length],
+                    setting[..^".display".Length],
                     destination);
                 break;
             case "showhosts":

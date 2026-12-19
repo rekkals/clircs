@@ -163,7 +163,7 @@ internal sealed partial class ClientApplication
                 return _outputRouting.DestinationFor("wallops") == OutputDestination.Dedicated
                     ? SendWallopsAsync(command, text, cancellationToken)
                     : ValueTask.FromResult(CommandResult.Failure(
-                        "Use /set wallops.output window to send plain text here."));
+                        "Use /set wallops.display window to send plain text here."));
             }
         }
 
