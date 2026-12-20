@@ -458,9 +458,10 @@ internal sealed partial class ClientApplication
 
         var profile = ProfileFor(session);
         var target = LoggingTarget(buffer);
+        var windowRule = UsesWindowLoggingRule(buffer);
         var enabled = profile is null
-            ? _sessionLogging.IsEnabled(session.State.Id, target)
-            : _loggingStore.IsEnabled(profile.Id, target);
+            ? _sessionLogging.IsEnabled(session.State.Id, target, windowRule)
+            : _loggingStore.IsEnabled(profile.Id, target, windowRule);
         if (!enabled) return ResourceQueueWriteResult.Accepted;
 
         var lines = TranscriptFormatter.FormatLines(sessionEvent, _preferences.ShowHosts);

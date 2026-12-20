@@ -8,7 +8,8 @@ internal sealed record LoggingRule(
     NetworkProfileId NetworkId,
     string NetworkName,
     bool Enabled,
-    IReadOnlyDictionary<string, bool> Targets);
+    IReadOnlyDictionary<string, bool> Targets,
+    IReadOnlyDictionary<string, bool> WindowTargets);
 
 internal sealed class LoggingSettingsStore
 {
@@ -29,25 +30,25 @@ internal sealed class LoggingSettingsStore
 
     public string? LoadError { get; private set; }
 
-    public bool IsEnabled(NetworkProfileId networkId, string target)
+    public bool IsEnabled(NetworkProfileId networkId, string target, bool windowRule = false)
     {
         lock (_gate)
         {
             if (!_rules.TryGetValue(networkId.Value.ToString("D"), out var rule)) return false;
-            return rule.Targets.TryGetValue(NormalizeTarget(target), out var enabled)
+            var targets = windowRule ? rule.WindowTargets : rule.Targets;
+            return targets.TryGetValue(NormalizeTarget(target), out var enabled)
                 ? enabled
-                : rule.Enabled;
+                : !windowRule && rule.Enabled;
         }
     }
 
-    public bool? TargetOverride(NetworkProfileId networkId, string target)
+    public bool? TargetOverride(NetworkProfileId networkId, string target, bool windowRule = false)
     {
         lock (_gate)
         {
-            return _rules.TryGetValue(networkId.Value.ToString("D"), out var rule) &&
-                   rule.Targets.TryGetValue(NormalizeTarget(target), out var enabled)
-                ? enabled
-                : null;
+            if (!_rules.TryGetValue(networkId.Value.ToString("D"), out var rule)) return null;
+            var targets = windowRule ? rule.WindowTargets : rule.Targets;
+            return targets.TryGetValue(NormalizeTarget(target), out var enabled) ? enabled : null;
         }
     }
 
@@ -70,7 +71,8 @@ internal sealed class LoggingSettingsStore
                         new NetworkProfileId(Guid.Parse(rule.NetworkId)),
                         rule.NetworkName,
                         rule.Enabled,
-                        new Dictionary<string, bool>(rule.Targets, StringComparer.OrdinalIgnoreCase)))
+                        new Dictionary<string, bool>(rule.Targets, StringComparer.OrdinalIgnoreCase),
+                        new Dictionary<string, bool>(rule.WindowTargets, StringComparer.OrdinalIgnoreCase)))
                     .OrderBy(rule => rule.NetworkName, StringComparer.OrdinalIgnoreCase)
                     .ToArray();
             }
@@ -89,14 +91,16 @@ internal sealed class LoggingSettingsStore
                 NetworkId = key,
                 NetworkName = networkName,
                 Enabled = enabled,
-                Targets = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+                Targets = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase),
+                WindowTargets = candidate.GetValueOrDefault(key)?.WindowTargets ??
+                    new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
             };
             Save(candidate);
             _rules = candidate;
         }
     }
 
-    public void SetTarget(NetworkProfileId networkId, string networkName, string target, bool enabled)
+    public void SetTarget(NetworkProfileId networkId, string networkName, string target, bool enabled, bool windowRule = false)
     {
         lock (_gate)
         {
@@ -114,7 +118,8 @@ internal sealed class LoggingSettingsStore
                 candidate.Add(key, rule);
             }
             rule.NetworkName = networkName;
-            rule.Targets[NormalizeTarget(target)] = enabled;
+            var targets = windowRule ? rule.WindowTargets : rule.Targets;
+            targets[NormalizeTarget(target)] = enabled;
             Save(candidate);
             _rules = candidate;
         }
@@ -140,6 +145,8 @@ internal sealed class LoggingSettingsStore
                     {
                         rule.Targets = new Dictionary<string, bool>(
                             rule.Targets ?? [], StringComparer.OrdinalIgnoreCase);
+                        rule.WindowTargets = new Dictionary<string, bool>(
+                            rule.WindowTargets ?? [], StringComparer.OrdinalIgnoreCase);
                         return rule;
                     },
                     StringComparer.OrdinalIgnoreCase);
@@ -170,7 +177,8 @@ internal sealed class LoggingSettingsStore
             NetworkId = pair.Value.NetworkId,
             NetworkName = pair.Value.NetworkName,
             Enabled = pair.Value.Enabled,
-            Targets = new Dictionary<string, bool>(pair.Value.Targets, StringComparer.OrdinalIgnoreCase)
+            Targets = new Dictionary<string, bool>(pair.Value.Targets, StringComparer.OrdinalIgnoreCase),
+            WindowTargets = new Dictionary<string, bool>(pair.Value.WindowTargets, StringComparer.OrdinalIgnoreCase)
         },
         StringComparer.OrdinalIgnoreCase);
 
@@ -194,5 +202,6 @@ internal sealed class LoggingSettingsStore
         public string NetworkName { get; set; } = string.Empty;
         public bool Enabled { get; set; }
         public Dictionary<string, bool> Targets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, bool> WindowTargets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

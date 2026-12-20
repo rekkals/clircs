@@ -38,12 +38,19 @@ internal static class LoggingTests
         store.SetTarget(id, "EFnet", "#clircs", false);
         Assert.False(store.IsEnabled(id, "#clircs"));
         Assert.True(store.IsEnabled(id, "#other"));
+        Assert.True(store.IsEnabled(id, "=whois"));
+        Assert.False(store.IsEnabled(id, "=whois", windowRule: true));
+        store.SetTarget(id, "EFnet", "=whois", false);
+        store.SetTarget(id, "EFnet", "=whois", true, windowRule: true);
 
         var reloaded = new LoggingSettingsStore(path);
         Assert.False(reloaded.IsEnabled(id, "#clircs"));
         Assert.True(reloaded.IsEnabled(id, "#other"));
+        Assert.False(reloaded.IsEnabled(id, "=whois"));
+        Assert.True(reloaded.IsEnabled(id, "=WHOIS", windowRule: true));
         reloaded.SetNetwork(id, "EFnet", false);
         Assert.True(reloaded.TargetOverride(id, "#clircs") is null);
+        Assert.True(reloaded.IsEnabled(id, "=whois", windowRule: true));
     }
 
     private static async ValueTask WritesDailyFilesAsync()
@@ -55,16 +62,25 @@ internal static class LoggingTests
         writer.Enqueue("EFnet", BufferKind.Query, "rekkals", timestamp, ["<rekkals> hi"]);
         writer.Enqueue("EFnet", BufferKind.Status, "status", timestamp, ["Connected."]);
         writer.Enqueue("EFnet", BufferKind.Diagnostics, "=debug", timestamp, [">> CAP LS 302"]);
+        writer.Enqueue("EFnet", BufferKind.DccChat, "=whois", timestamp, ["DCC chat"]);
+        writer.Enqueue("EFnet", BufferKind.Results, "=whois", timestamp, ["WHOIS results"]);
+        writer.Enqueue("EFnet", BufferKind.Script, "=rosc.clients", timestamp, ["Client connected"]);
         await writer.DisposeAsync();
 
         var channel = Path.Combine(temporary.Path, "EFnet", "#clircs", "2026-07-28.log");
         var query = Path.Combine(temporary.Path, "EFnet", "queries", "rekkals", "2026-07-28.log");
         var status = Path.Combine(temporary.Path, "EFnet", "status", "2026-07-28.log");
         var debug = Path.Combine(temporary.Path, "EFnet", "debug", "2026-07-28.log");
+        var dccChat = Path.Combine(temporary.Path, "EFnet", "=whois", "2026-07-28.log");
+        var results = Path.Combine(temporary.Path, "EFnet", "windows", "=whois", "2026-07-28.log");
+        var script = Path.Combine(temporary.Path, "EFnet", "windows", "=rosc.clients", "2026-07-28.log");
         Assert.True(File.Exists(channel));
         Assert.True(File.Exists(query));
         Assert.True(File.Exists(status));
         Assert.True(File.Exists(debug));
+        Assert.Equal("[12:34:56] DCC chat", File.ReadAllText(dccChat).Trim());
+        Assert.Equal("[12:34:56] WHOIS results", File.ReadAllText(results).Trim());
+        Assert.Equal("[12:34:56] Client connected", File.ReadAllText(script).Trim());
         Assert.Equal("[12:34:56] <slakker> hello", File.ReadAllText(channel).Trim());
         Assert.Equal("[12:34:56] >> CAP LS 302", File.ReadAllText(debug).Trim());
     }
@@ -337,8 +353,14 @@ internal static class LoggingTests
         Assert.True(settings.IsEnabled(first, "#CLIRCS"));
         Assert.False(settings.IsEnabled(second, "#clircs"));
 
+        settings.Set(first, "=whois", true, windowRule: true);
+        Assert.True(settings.IsEnabled(first, "=whois", windowRule: true));
+        Assert.False(settings.IsEnabled(first, "=whois"));
+        Assert.False(settings.IsEnabled(second, "=whois", windowRule: true));
+
         settings.ClearSession(first);
         Assert.False(settings.IsEnabled(first, "#clircs"));
+        Assert.False(settings.IsEnabled(first, "=whois", windowRule: true));
     }
 
     private static async ValueTask WritesSessionFilesAsync()

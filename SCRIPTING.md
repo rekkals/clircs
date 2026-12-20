@@ -240,7 +240,9 @@ Fixed colors are `black`, `darkblue`, `darkgreen`, `darkcyan`, `darkred`, `darkm
 
 Unstyled pieces inherit the write's base style. Each piece has its own IRC formatting state. Embedded IRC colors override that piece's base color. Formatting resets return to its base style.
 
-Output uses ordinary clircs wrapping, paging, resizing, Activity, and terminal-control filtering. One write may contain at most 4,096 characters across all pieces, including formatting codes, and at most 4,096 pieces. Existing logging settings apply when writing to a loggable window; script-created windows currently provide scrollback without transcript logging.
+Output uses ordinary clircs wrapping, paging, resizing, Activity, and terminal-control filtering. One write may contain at most 4,096 characters across all pieces, including formatting codes, and at most 4,096 pieces. Writes to loggable windows use the destination window's logging settings.
+
+To log a connection-scoped script window, switch to it and run `/logging on`. These windows require their own logging rule even when profile logging is enabled. Connection-independent script windows provide scrollback only.
 
 #### Info Boxes
 

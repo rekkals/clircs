@@ -160,6 +160,7 @@ internal sealed class EventLogWriter : IAsyncDisposable
             BufferKind.Status => Path.Combine(networkDirectory, "status"),
             BufferKind.Query => Path.Combine(networkDirectory, "queries", SafeSegment(target)),
             BufferKind.Diagnostics => Path.Combine(networkDirectory, "debug"),
+            BufferKind.Results or BufferKind.Script => Path.Combine(networkDirectory, "windows", SafeSegment(target)),
             _ => Path.Combine(networkDirectory, SafeSegment(target))
         };
         return Path.Combine(targetDirectory, timestamp.ToString("yyyy-MM-dd") + ".log");

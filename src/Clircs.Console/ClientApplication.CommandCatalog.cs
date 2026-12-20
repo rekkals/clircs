@@ -15,7 +15,7 @@ internal sealed partial class ClientApplication
         Register("about", [], "Show clircs startup information.", AboutAsync);
         Register("config", [], "Show where clircs stores configuration and user data.", ConfigAsync);
         Register("backup", [], "Create or restore backups.", BackupAsync);
-        Register("logging", ["log"], "Manage channel and query logging.", LoggingAsync);
+        Register("logging", ["log"], "Manage network and window logging.", LoggingAsync);
         Register("server", ["connect"], "Connect to an IRC server or saved network profile.", ServerAsync);
         Register("network", ["net"], "Show network status, list connections, or manage saved network profiles.", NetworkAsync);
         RegisterText("disconnect", [], "Disconnect, but leave clircs running.", DisconnectAsync);
@@ -604,11 +604,14 @@ internal sealed partial class ClientApplication
         if (topic is "on" or "off")
         {
             fields.Add(new(
+                "Opt-in windows",
+                $"Run /logging {topic} in the results, debug, or connection-scoped script window."));
+            fields.Add(new(
                 "Profile",
                 $"/logging {topic} <profile> [target]"));
             fields.Add(new(
                 "Target",
-                "Window name (use status for the Status window)"));
+                "Channel, query, DCC CHAT window, or status"));
         }
 
         return new PresentationBlock(
@@ -1304,6 +1307,12 @@ internal sealed partial class ClientApplication
                     {
                         rule.NetworkName, target.Key, target.Value ? "on" : "off"
                     }));
+                rows.AddRange(rule.WindowTargets
+                    .OrderBy(target => target.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(target => (IReadOnlyList<string>)new[]
+                    {
+                        rule.NetworkName, $"{target.Key} (window)", target.Value ? "on" : "off"
+                    }));
             }
             return ValueTask.FromResult(CommandResult.Success(new PresentationBlock(
                 "Logging Rules",
@@ -1323,6 +1332,7 @@ internal sealed partial class ClientApplication
         NetworkProfile? profile;
         IrcNetworkSession? session = null;
         string? target = null;
+        var windowRule = false;
         if (input.Arguments.Count == 1)
         {
             var activeSession = ActiveSession();
@@ -1334,11 +1344,12 @@ internal sealed partial class ClientApplication
             if (!CanLog(activeBuffer))
             {
                 return ValueTask.FromResult(CommandResult.Failure(
-                    "Logging applies to status, channel, query, DCC CHAT, and debug windows."));
+                    "Logging is unavailable in this window."));
             }
             session = activeSession;
             profile = ProfileFor(activeSession);
             target = LoggingTarget(activeBuffer);
+            windowRule = UsesWindowLoggingRule(activeBuffer);
         }
         // With one operand, prefer a matching saved network; otherwise treat the
         // operand as a target on the active network.
@@ -1374,7 +1385,7 @@ internal sealed partial class ClientApplication
             if (session is null || target is null)
                 return ValueTask.FromResult(CommandResult.Failure("There is no active loggable window."));
 
-            _sessionLogging.Set(session.State.Id, target, enabled);
+            _sessionLogging.Set(session.State.Id, target, enabled, windowRule);
             return ValueTask.FromResult(CommandResult.Success(
                 $"Logging is now {(enabled ? "on" : "off")} for {target} in this session."));
         }
@@ -1387,7 +1398,7 @@ internal sealed partial class ClientApplication
                 return ValueTask.FromResult(CommandResult.Success(
                     $"Logging is now {(enabled ? "on" : "off")} for network {profile.DisplayName}."));
             }
-            _loggingStore.SetTarget(profile.Id, profile.DisplayName, target, enabled);
+            _loggingStore.SetTarget(profile.Id, profile.DisplayName, target, enabled, windowRule);
             return ValueTask.FromResult(CommandResult.Success(
                 $"Logging is now {(enabled ? "on" : "off")} for {profile.DisplayName}/{target}."));
         }
@@ -1408,16 +1419,17 @@ internal sealed partial class ClientApplication
         }
         var profile = ProfileFor(session);
         var target = LoggingTarget(buffer);
+        var windowRule = UsesWindowLoggingRule(buffer);
         if (profile is null)
         {
-            var status = _sessionLogging.IsEnabled(session.State.Id, target)
+            var status = _sessionLogging.IsEnabled(session.State.Id, target, windowRule)
                 ? "enabled"
                 : "disabled";
             return CommandResult.Success(
                 $"Logging is {status} for {target} in this session");
         }
         var networkDefault = _loggingStore.NetworkDefault(profile.Id);
-        var targetOverride = _loggingStore.TargetOverride(profile.Id, target);
+        var targetOverride = _loggingStore.TargetOverride(profile.Id, target, windowRule);
         return CommandResult.Success(LoggingStatusText(
             profile.DisplayName,
             buffer,
@@ -1431,15 +1443,20 @@ internal sealed partial class ClientApplication
         bool networkEnabled,
         bool? windowOverride)
     {
-        var enabled = windowOverride ?? networkEnabled;
+        var inheritsNetwork = windowOverride is null && !UsesWindowLoggingRule(buffer);
+        var enabled = windowOverride ?? (inheritsNetwork && networkEnabled);
         var status = enabled ? "enabled" : "disabled";
-        return windowOverride is null
+        return inheritsNetwork
             ? $"Network logging is {status} for {network}"
             : $"Logging is {status} for {LoggingTarget(buffer)} ({network})";
     }
 
     private static bool CanLog(BufferState buffer) =>
-        buffer.Kind is BufferKind.Status or BufferKind.Channel or BufferKind.Query or BufferKind.DccChat or BufferKind.Diagnostics;
+        buffer.Kind is BufferKind.Status or BufferKind.Channel or BufferKind.Query or BufferKind.DccChat ||
+        UsesWindowLoggingRule(buffer);
+
+    private static bool UsesWindowLoggingRule(BufferState buffer) =>
+        buffer.Kind is BufferKind.Results or BufferKind.Diagnostics or BufferKind.Script;
 
     private static string LoggingTarget(BufferState buffer) =>
         buffer.Kind == BufferKind.Status ? "status" : buffer.Name;
