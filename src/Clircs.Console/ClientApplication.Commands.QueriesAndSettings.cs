@@ -882,11 +882,11 @@ internal sealed partial class ClientApplication
                         "Script Info",
                         [
                             new("ID", script.Id),
-                        new("Name", script.Name),
-                        new("Version", script.Version),
-                        new("Status", script.Status),
-                        new("Requested", FormatPermissions(script.RequestedPermissions, ", ")),
-                        new("Granted", FormatPermissions(script.GrantedPermissions, ", "))
+                            new("Name", script.Name),
+                            new("Version", script.Version),
+                            new("Status", script.Status),
+                            new("Requested", FormatPermissions(script.RequestedPermissions, ", ")),
+                            new("Granted", FormatPermissions(script.GrantedPermissions, ", "))
                         ]));
                 }
 
