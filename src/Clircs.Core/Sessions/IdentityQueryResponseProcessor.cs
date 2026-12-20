@@ -349,7 +349,7 @@ internal sealed class IdentityQueryResponseProcessor
 
     private static PresentationTable WhoTable(IReadOnlyList<WhoResultRow> rows, bool includeChannel)
     {
-        if (!includeChannel)
+        if (!includeChannel || rows.All(row => row.Channel == "*"))
         {
             return new PresentationTable(
                 ["Nick", "Status", "Address", "Server", "Name"],
@@ -364,7 +364,8 @@ internal sealed class IdentityQueryResponseProcessor
             ["Nick", "Status", "Address", "Channel", "Server", "Name"],
             rows.Select(row => (IReadOnlyList<string>)new[]
             {
-                FormatWhoNick(row), FormatWhoStatus(row), row.UserHost, row.Channel, row.Server, row.RealName
+                FormatWhoNick(row), FormatWhoStatus(row), row.UserHost,
+                row.Channel == "*" ? string.Empty : row.Channel, row.Server, row.RealName
             }).ToArray(),
             KeepAllColumns: true,
             MaximumWidths: [24, 12, PresentationTable.UnboundedWidth, 20, 28, PresentationTable.UnboundedWidth]);

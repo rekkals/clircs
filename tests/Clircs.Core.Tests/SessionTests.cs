@@ -717,7 +717,7 @@ internal static class SessionTests
         var ordinary = other.Process(IrcMessageParser.Parse(
             ":server 315 me Alice :End of WHO")).Single().Presentation!;
 
-        Assert.Equal("528T slakker", ordinary.Table!.Rows.Single()[5]);
+        Assert.Equal("528T slakker", ordinary.Table!.Rows.Single()[4]);
     }
 
     private static void IrcNetLinksServerIdIsRemoved()
@@ -1074,8 +1074,8 @@ internal static class SessionTests
             IrcMessageParser.Parse(":server 315 me He-Man :End of WHO"))[0].Presentation!;
 
         var table = presentation.Table!;
-        Assert.Equal("I Have The Power!", table.Rows[0][5]);
-        var formatted = table.FormattedRows![0][5]!;
+        Assert.Equal("I Have The Power!", table.Rows[0][4]);
+        var formatted = table.FormattedRows![0][4]!;
         Assert.Equal("I Have The Power!", formatted.PlainText);
         Assert.Equal(7, formatted.Runs[0].Style.Foreground!.Value);
         Assert.Equal(12, formatted.Runs[0].Style.Background!.Value);
@@ -1742,11 +1742,11 @@ internal static class SessionTests
         Assert.Equal("WHO:", events[0].Presentation!.Title);
         Assert.Equal("Alice", events[0].Presentation!.TitleHighlight!);
         Assert.True(events[0].Presentation!.Table!.Columns.SequenceEqual(
-            new[] { "Nick", "Status", "Address", "Channel", "Server", "Name" }));
+            new[] { "Nick", "Status", "Address", "Server", "Name" }));
         Assert.Equal("Alice", events[0].Presentation!.Table!.Rows[0][0]);
         Assert.Equal("here (IRCop)", events[0].Presentation!.Table!.Rows[0][1]);
         Assert.Equal("user@host", events[0].Presentation!.Table!.Rows[0][2]);
-        Assert.Equal("Alice Person", events[0].Presentation!.Table!.Rows[0][5]);
+        Assert.Equal("Alice Person", events[0].Presentation!.Table!.Rows[0][4]);
         Assert.True(events[0].Presentation!.Table!.KeepAllColumns);
         Assert.True(events[0].Presentation!.Summary is null);
     }
@@ -1761,7 +1761,15 @@ internal static class SessionTests
         Assert.Equal("Al* o", wildcard.TitleHighlight!);
         Assert.True(wildcard.Table is not null);
         Assert.True(wildcard.Summary!.StartsWith("1 user:", StringComparison.Ordinal));
-        Assert.Equal("*", wildcard.Table!.Rows[0][3]);
+        Assert.Equal("Server", wildcard.Table!.Columns[3]);
+
+        processor.BeginWhoRequest(["Al*"]);
+        processor.Process(IrcMessageParser.Parse(":server 352 me * user host server Alice H :0 Alice Person"));
+        processor.Process(IrcMessageParser.Parse(":server 352 me #clirc user2 host2 server Alex H@ :0 Alex Person"));
+        var mixed = processor.Process(IrcMessageParser.Parse(":server 315 me Al* :End of WHO"))[0].Presentation!;
+        Assert.Equal("Channel", mixed.Table!.Columns[3]);
+        Assert.Equal(string.Empty, mixed.Table.Rows[0][3]);
+        Assert.Equal("#clirc", mixed.Table.Rows[1][3]);
 
         processor.BeginWhoRequest(["#clirc"]);
         processor.Process(IrcMessageParser.Parse(":server 352 me #clirc user very.long.host.example irc.example Alice H@ :0 Alice Person"));
