@@ -111,6 +111,21 @@ internal static class TrustedCertificateStoreTests
                 firstNotices[0].Text);
             Assert.True(firstNotices[0].Success);
             Assert.Equal(firstNotices[0], secondNotices[0]);
+
+            var revoked = new TlsCertificateInfo(
+                certificate.Endpoint,
+                certificate.Subject,
+                certificate.Issuer,
+                certificate.ValidFrom,
+                certificate.ValidUntil,
+                certificate.Sha256Fingerprint,
+                certificate.Problems | TlsCertificateProblems.Revoked,
+                ["UntrustedRoot", "Revoked"]);
+
+            Assert.Equal(TlsCertificateDecision.Reject, firstPolicy.Decide(revoked));
+            Assert.Equal(2, firstNotices.Count);
+            Assert.False(firstNotices[1].Success);
+            Assert.Equal("TLS: server certificate has been revoked.", firstNotices[1].Text);
         }
         finally
         {

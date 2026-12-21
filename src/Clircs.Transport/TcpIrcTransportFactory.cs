@@ -113,10 +113,16 @@ public sealed class TcpIrcTransportFactory : IIrcTransportFactory
                 problems |= TlsCertificateProblems.ChainErrors;
             }
 
-            var chainErrors = chain?.ChainStatus
+            var chainStatus = chain?.ChainStatus ?? [];
+            if (chainStatus.Any(status => status.Status.HasFlag(X509ChainStatusFlags.Revoked)))
+            {
+                problems |= TlsCertificateProblems.Revoked;
+            }
+
+            var chainErrors = chainStatus
                 .Where(status => status.Status != X509ChainStatusFlags.NoError)
                 .Select(status => $"{status.Status}: {status.StatusInformation.Trim()}")
-                .ToArray() ?? [];
+                .ToArray();
             var info = new TlsCertificateInfo(
                 endpoint,
                 certificate2.Subject,

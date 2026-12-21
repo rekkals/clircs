@@ -8,7 +8,8 @@ public enum TlsCertificateProblems
     None = 0,
     CertificateNotAvailable = 1,
     NameMismatch = 2,
-    ChainErrors = 4
+    ChainErrors = 4,
+    Revoked = 8
 }
 
 public enum TlsCertificateDecision

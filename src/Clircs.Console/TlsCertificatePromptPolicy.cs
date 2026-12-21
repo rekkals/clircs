@@ -37,6 +37,12 @@ internal sealed class TlsCertificatePromptPolicy
 
         void Report(IrcEndpoint endpoint, string text, bool success = true) =>
             noticeHandler(new TlsCertificateNotice(endpoint, text, success));
+        if (certificate.Problems.HasFlag(TlsCertificateProblems.Revoked))
+        {
+            Report(certificate.Endpoint, "TLS: server certificate has been revoked.", success: false);
+            return TlsCertificateDecision.Reject;
+        }
+
         if (_store.IsTrusted(certificate))
         {
             Report(certificate.Endpoint, $"TLS: accepted pinned certificate for {certificate.Endpoint.Host}:{certificate.Endpoint.Port}.");
