@@ -1,3 +1,5 @@
+using Clircs.Sessions;
+
 namespace Clircs.ConsoleClient;
 
 internal readonly record struct ServiceCommandPrivacyResult(
@@ -468,6 +470,16 @@ internal static class ServiceCommandPrivacy
         return new ServiceCommandPrivacyResult(
             string.Join(' ', displayedArguments),
             true);
+    }
+
+    public static string RedactNickServEcho(string text)
+    {
+        var arguments = IrcTextFormatting.ToPlainText(text)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+        return SensitiveArgumentIndexes("nickserv", arguments).Count == 0
+            ? text
+            : $"{arguments[0]} {Redacted}";
     }
 
     private static IReadOnlyList<int> SensitiveArgumentIndexes(

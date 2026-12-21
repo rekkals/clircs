@@ -1,3 +1,4 @@
+using Clircs.ConsoleClient;
 using Clircs.Identity;
 using Clircs.Networking;
 using Clircs.Protocol;
@@ -1300,6 +1301,10 @@ internal static class NetworkingIntegrationTests
                 ":pine.fxnet.org 001 TestNick :Welcome".AsMemory(),
                 timeout.Token);
 
+            await writer.WriteLineAsync(
+                ":TestNick!test@localhost PRIVMSG NickServ :identify replay-test-password".AsMemory(),
+                timeout.Token);
+
             Assert.Equal("MODE TestNick", (await ReadClientCommandAsync(reader, writer, timeout.Token))!);
 
             await writer.WriteLineAsync(
@@ -1316,16 +1321,32 @@ internal static class NetworkingIntegrationTests
         await using var session = new IrcNetworkSession(
             "test",
             options,
-            new TcpIrcTransportFactory());
+            new TcpIrcTransportFactory(),
+            redactNickServEcho: ServiceCommandPrivacy.RedactNickServEcho);
 
         var rendered = new List<SessionEvent>();
-        session.EventRaised += rendered.Add;
+        var replayedNickServ = new TaskCompletionSource<SessionEvent>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        session.EventRaised += sessionEvent =>
+        {
+            rendered.Add(sessionEvent);
+            if (sessionEvent.Kind == SessionEventKind.Message)
+            {
+                replayedNickServ.TrySetResult(sessionEvent);
+            }
+        };
 
         await session.ConnectAsync(timeout.Token);
 
         Assert.Equal("Lurker", session.State.BouncerName!);
         Assert.False(session.State.ClientTransportTls);
         Assert.True(session.State.UpstreamTls is null);
+
+        var replay = await replayedNickServ.Task.WaitAsync(timeout.Token);
+        Assert.Equal("<TestNick> identify <redacted>", replay.Text);
+        Assert.Equal("identify <redacted>", replay.FormattedContent!.PlainText);
+        Assert.Equal("identify <redacted>", replay.Fields!["message"]!);
+        Assert.Equal("true", replay.Fields!["replay"]!);
 
         var eventsBeforeQuery = rendered.Count;
         await session.SynchronizeUserModesAsync(timeout.Token);

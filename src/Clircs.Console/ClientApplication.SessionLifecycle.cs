@@ -35,7 +35,8 @@ internal sealed partial class ClientApplication
             options,
             new TcpIrcTransportFactory(sessionCertificatePolicy),
             () => _quotes.Next(220),
-            IsPermanentlyIgnored);
+            IsPermanentlyIgnored,
+            redactNickServEcho: ServiceCommandPrivacy.RedactNickServEcho);
         certificateNoticeSessionId = session.State.Id;
         RegisterSession(session, connectionRoute ?? options, profileId, preferredConnectionPosition);
 

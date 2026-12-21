@@ -30,6 +30,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
     // Persistent ignore storage remains an application concern; the session only
     // asks whether it should suppress an automatic CTCP reply.
     private readonly Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? _ignoreMatcher;
+    private readonly Func<string, string>? _redactNickServEcho;
     private readonly IrcSessionProcessor _processor;
     private readonly object _healthMonitorGate = new();
     private readonly object _reconnectGate = new();
@@ -53,7 +54,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         IrcConnectionOptions options,
         IIrcTransportFactory transportFactory,
         Func<string?>? versionQuote = null,
-        Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? ignoreMatcher = null)
+        Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? ignoreMatcher = null,
+        Func<string, string>? redactNickServEcho = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         Options = options.Validate();
@@ -61,6 +63,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         State.ResetForReconnect(Options.Endpoint.UseTls);
         _processor = new IrcSessionProcessor(State, options.Identity.Nicknames[0]);
         _ignoreMatcher = ignoreMatcher;
+        _redactNickServEcho = redactNickServEcho;
         _connection = new IrcClientConnection(transportFactory);
         _connection.MessageReceived += OnMessageReceivedAsync;
         _connection.Diagnostic += OnDiagnostic;
@@ -932,6 +935,23 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         if (_echoTracker.TryConsume(message, _processor.CurrentNickname, State.CaseMapping))
         {
             return ValueTask.CompletedTask;
+        }
+
+        if (_redactNickServEcho is { } redactNickServEcho &&
+            (message.Command is "PRIVMSG" or "NOTICE") &&
+            message.Parameters.Count >= 2 &&
+            message.Parameters[0].Equals("NickServ", StringComparison.OrdinalIgnoreCase) &&
+            new IrcNameComparer(State.CaseMapping).Equals(
+                IrcSessionProcessor.NickFromPrefix(message.Prefix), CurrentNickname))
+        {
+            var text = message.Parameters[1];
+            var redacted = redactNickServEcho(text);
+            if (!string.Equals(text, redacted, StringComparison.Ordinal))
+            {
+                var parameters = message.Parameters.ToArray();
+                parameters[1] = redacted;
+                message = new IrcMessage(message.Prefix, message.Command, parameters, message.Tags);
+            }
         }
 
         RespondToCtcp(message);
