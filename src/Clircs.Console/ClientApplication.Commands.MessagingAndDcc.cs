@@ -498,11 +498,13 @@ internal sealed partial class ClientApplication
         }
 
         var isSecure = operation == "sget";
+        var autoAcceptRequested = operation != "list" && _preferences.XdccAuto;
+        var peerHostmask = autoAcceptRequested ? FindDccPeerHostmask(session, bot) : null;
         PendingXdccRequest? authorization = null;
-        if (operation != "list" && _preferences.XdccAuto)
+        if (peerHostmask is not null)
         {
             authorization = _dcc.AddXdccRequest(
-                session.State.Id, bot, pack, isSecure, DateTimeOffset.Now);
+                session.State.Id, bot, peerHostmask, pack, isSecure, DateTimeOffset.Now);
         }
 
         try
@@ -525,8 +527,13 @@ internal sealed partial class ClientApplication
         }
 
         var transferCommand = isSecure ? "SSEND" : "SEND";
-        return CommandResult.Success(
-            $"XDCC {transferCommand} request sent to {bot} for pack {pack}");
+        var message = $"XDCC {transferCommand} request sent to {bot} for pack {pack}";
+        if (autoAcceptRequested && authorization is null)
+        {
+            message += ". Requires manual acceptance (bot hostmask unknown).";
+        }
+
+        return CommandResult.Success(message);
     }
 
     internal static bool TryBuildXdccRequest(
@@ -1355,7 +1362,7 @@ internal sealed partial class ClientApplication
         outgoing.Lifetime.Dispose();
     }
 
-    private static string? FindOutgoingSdccPeerHostmask(IrcNetworkSession session, string nickname)
+    private static string? FindDccPeerHostmask(IrcNetworkSession session, string nickname)
     {
         var comparer = new IrcNameComparer(session.State.CaseMapping);
         var hostmasks = session.State.Channels
@@ -1390,7 +1397,7 @@ internal sealed partial class ClientApplication
             return CommandResult.Failure($"Usage: /dcc {(secure ? "ssend" : "send")} <nick> <file> [--passive]");
         }
 
-        var peerHostmask = secure ? FindOutgoingSdccPeerHostmask(session, nickname) : null;
+        var peerHostmask = secure ? FindDccPeerHostmask(session, nickname) : null;
         string filePath;
         FileInfo file;
         try
@@ -1667,7 +1674,7 @@ internal sealed partial class ClientApplication
             return CommandResult.Failure($"Usage: /dcc {(secure ? "schat" : "chat")} <nick> [--passive]");
         }
 
-        var peerHostmask = secure ? FindOutgoingSdccPeerHostmask(session, nickname) : null;
+        var peerHostmask = secure ? FindDccPeerHostmask(session, nickname) : null;
         DccChatListener? listener = null;
         DccRequest? request = null;
         try

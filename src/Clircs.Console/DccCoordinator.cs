@@ -22,12 +22,13 @@ internal sealed class DccCoordinator
     internal PendingXdccRequest AddXdccRequest(
         NetworkSessionId sessionId,
         string bot,
+        string peerHostmask,
         string pack,
         bool isSecure,
         DateTimeOffset requestedAt)
     {
         var request = new PendingXdccRequest(
-            Guid.NewGuid(), sessionId, bot, pack, isSecure, requestedAt);
+            Guid.NewGuid(), sessionId, bot, peerHostmask, pack, isSecure, requestedAt);
         lock (_gate) _xdccRequests.Add(request);
         return request;
     }
@@ -51,7 +52,8 @@ internal sealed class DccCoordinator
         if (request.Direction != DccRequestDirection.Incoming ||
             request.State != DccRequestState.Pending ||
             request.Offer.Type != DccRequestType.Send ||
-            request.Offer.IsPassiveResponse)
+            request.Offer.IsPassiveResponse ||
+            request.PeerHostmask is not { } peerHostmask)
         {
             return null;
         }
@@ -63,13 +65,23 @@ internal sealed class DccCoordinator
                 pending.RequestedAt <= request.CreatedAt &&
                 pending.NetworkSessionId == request.NetworkSessionId &&
                 pending.IsSecure == request.Offer.IsSecure &&
-                senderComparer.Equals(pending.Bot, request.Sender));
+                senderComparer.Equals(pending.Bot, request.Sender) &&
+                HasSameUserHost(pending.PeerHostmask, peerHostmask));
             if (index < 0) return null;
 
             var match = _xdccRequests[index] with { DccRequestId = request.Id };
             _xdccRequests[index] = match;
             return match;
         }
+    }
+
+    private static bool HasSameUserHost(string expected, string actual)
+    {
+        var expectedSeparator = expected.IndexOf('!');
+        var actualSeparator = actual.IndexOf('!');
+        return expectedSeparator > 0 && actualSeparator > 0 &&
+            expected.AsSpan(expectedSeparator + 1)
+                .SequenceEqual(actual.AsSpan(actualSeparator + 1));
     }
 
     internal int CancelXdccRequests(
@@ -476,6 +488,7 @@ internal sealed record PendingXdccRequest(
     Guid Id,
     NetworkSessionId NetworkSessionId,
     string Bot,
+    string PeerHostmask,
     string Pack,
     bool IsSecure,
     DateTimeOffset RequestedAt,

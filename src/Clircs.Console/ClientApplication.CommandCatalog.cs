@@ -933,7 +933,7 @@ internal sealed partial class ClientApplication
             "dcc.address" => ("[auto|IP|hostname]", "auto", "Public IPv6 or IPv4 address advertised for outgoing active DCC connections.", string.Empty),
             "dcc.ports" => ("[random|port|first-last]", "random", "Listening port or range used for outgoing active DCC connections.", string.Empty),
             "dcc.downloads" => ("[folder]", DefaultDccDownloadDirectory(_dataDirectory), "Folder used for received DCC files.", "/set dcc.downloads %USERPROFILE%\\Downloads"),
-            "xdcc.auto" => ("[on|off]", "off", "Automatically accepts files requested through /xdcc.", string.Empty),
+            "xdcc.auto" => ("[on|off]", "off", "Automatically accepts requested XDCC offers (must match the bot's recorded hostmask).", string.Empty),
             "auth.schat" => ("[on|off]", "off", "Requires certificate authentication for secure DCC chats.", string.Empty),
             "auth.ssend" => ("[on|off]", "off", "Requires certificate authentication for secure DCC file transfers.", string.Empty),
             "showhosts" => ("[on|off]", "on", "Shows user@host on joins, parts, and quits.", string.Empty),

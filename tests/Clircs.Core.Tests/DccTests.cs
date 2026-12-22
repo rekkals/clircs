@@ -110,17 +110,20 @@ internal static class DccTests
         var now = DateTimeOffset.UtcNow;
         var comparer = new IrcNameComparer(IrcCaseMapping.Rfc1459);
         var authorization = coordinator.AddXdccRequest(
-            sessionId, "[Bot]", "#12", true, now);
+            sessionId, "[Bot]", "[Bot]!bot@packs.example", "#12", true, now);
         var offer = coordinator.Requests.Add(
             sessionId, "example", "{bot}",
             new DccOffer(
                 DccRequestType.Send, "pack.bin", "127.0.0.1", 0, 1, "123", "", IsSecure: true),
-            now.AddDays(2));
+            now.AddDays(2), peerHostmask: "{bot}!bot@packs.example");
 
         DccRequest[] unmatched =
         [
             offer with { NetworkSessionId = NetworkSessionId.New() },
             offer with { Sender = "OtherBot" },
+            offer with { PeerHostmask = "{bot}!bot@other.example" },
+            offer with { PeerHostmask = "{bot}!other@packs.example" },
+            offer with { PeerHostmask = null },
             offer with { CreatedAt = now.AddTicks(-1) },
             offer with { Direction = DccRequestDirection.Outgoing },
             offer with { State = DccRequestState.Connecting },
@@ -146,12 +149,12 @@ internal static class DccTests
         var sessionId = NetworkSessionId.New();
         var now = DateTimeOffset.UtcNow;
         var comparer = new IrcNameComparer(IrcCaseMapping.Rfc1459);
-        var first = coordinator.AddXdccRequest(sessionId, "Bot", "#1", false, now);
-        var second = coordinator.AddXdccRequest(sessionId, "Bot", "#1", false, now);
+        var first = coordinator.AddXdccRequest(sessionId, "Bot", "Bot!bot@packs.example", "#1", false, now);
+        var second = coordinator.AddXdccRequest(sessionId, "Bot", "Bot!bot@packs.example", "#2", false, now);
         var offer = coordinator.Requests.Add(
             sessionId, "example", "bot",
             new DccOffer(DccRequestType.Send, "pack.bin", "127.0.0.1", 5000, 1, null, ""),
-            now.AddSeconds(1));
+            now.AddSeconds(1), peerHostmask: "bot!bot@packs.example");
 
         Assert.True(coordinator.ReserveXdccRequest(
             offer with { Offer = offer.Offer with { IsSecure = true } }, comparer) is null);
@@ -177,20 +180,22 @@ internal static class DccTests
         var secondSession = NetworkSessionId.New();
         var now = DateTimeOffset.UtcNow;
         var comparer = new IrcNameComparer(IrcCaseMapping.Rfc1459);
-        coordinator.AddXdccRequest(firstSession, "[Bot]", "#1", false, now);
-        coordinator.AddXdccRequest(firstSession, "[BOT]", "#2", true, now);
-        var otherBot = coordinator.AddXdccRequest(firstSession, "OtherBot", "#3", false, now);
-        var otherNetwork = coordinator.AddXdccRequest(secondSession, "[Bot]", "#4", false, now);
+        coordinator.AddXdccRequest(firstSession, "[Bot]", "[Bot]!bot@packs.example", "#1", false, now);
+        coordinator.AddXdccRequest(firstSession, "[BOT]", "[BOT]!bot@packs.example", "#2", true, now);
+        var otherBot = coordinator.AddXdccRequest(
+            firstSession, "OtherBot", "OtherBot!bot@packs.example", "#3", false, now);
+        var otherNetwork = coordinator.AddXdccRequest(
+            secondSession, "[Bot]", "[Bot]!bot@packs.example", "#4", false, now);
         var offer = coordinator.Requests.Add(
             firstSession, "example", "{bot}",
             new DccOffer(DccRequestType.Send, "pack.bin", "127.0.0.1", 5000, 1, null, ""),
-            now.AddSeconds(1));
+            now.AddSeconds(1), peerHostmask: "{bot}!bot@packs.example");
         var reserved = coordinator.ReserveXdccRequest(offer, comparer);
         Assert.True(reserved is not null);
 
         Assert.Equal(2, coordinator.CancelXdccRequests(firstSession, "{BOT}", comparer));
         var replacement = coordinator.AddXdccRequest(
-            firstSession, "[Bot]", "#1", false, now.AddSeconds(2));
+            firstSession, "[Bot]", "[Bot]!bot@packs.example", "#1", false, now.AddSeconds(2));
 
         Assert.False(coordinator.RemoveXdccRequest(reserved!));
         Assert.True(coordinator.XdccRequests(firstSession)
