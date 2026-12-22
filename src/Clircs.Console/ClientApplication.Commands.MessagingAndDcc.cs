@@ -918,8 +918,6 @@ internal sealed partial class ClientApplication
         CancelDccExpiration(request.Id);
         CancelDccChatConnection(request.Id);
         await StopDccChatListenerAsync(request.Id);
-        PublishDccChatStatus(cancelled!,
-            $"DCC {protocol} request #{request.Id} with {request.Sender} was canceled");
         PublishDccState(cancelled!,
             $"DCC {protocol} request #{request.Id} with {request.Sender} was canceled");
         return CommandResult.Success();
@@ -1785,7 +1783,8 @@ internal sealed partial class ClientApplication
                 $"Waiting for passive DCC {protocol} #{request.Id} from {request.Sender}");
             await session.SendAsync("PRIVMSG", [request.Sender, $"\u0001{payload}\u0001"],
                 cancellationToken: cancellationToken);
-            _dcc.TrackTask(request.Id, AwaitOutgoingDccChatAsync(connecting!, pending, switchToBuffer: true));
+            _dcc.TrackTask(request.Id, AwaitOutgoingDccChatAsync(
+                connecting!, pending, switchToBuffer: true, acceptTimeout: TimeSpan.FromSeconds(30)));
             return CommandResult.Success();
         }
         catch (Exception exception) when (exception is SocketException or IOException or InvalidOperationException or
@@ -1902,12 +1901,24 @@ internal sealed partial class ClientApplication
     private async Task AwaitOutgoingDccChatAsync(
         DccRequest request,
         PendingDccChat pending,
-        bool switchToBuffer = false)
+        bool switchToBuffer = false,
+        TimeSpan? acceptTimeout = null)
     {
+        CancellationTokenSource? acceptDeadline = null;
         try
         {
-            var authentication = CreateSdccAuthentication(request, pending.Lifetime.Token);
-            var transport = await pending.Listener.AcceptAsync(pending.Lifetime.Token, authentication);
+            var lifetime = pending.Lifetime.Token;
+            if (acceptTimeout is { } duration)
+            {
+                acceptDeadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                acceptDeadline.CancelAfter(duration);
+            }
+
+            var authentication = CreateSdccAuthentication(request, lifetime);
+            var transport = await pending.Listener.AcceptAsync(
+                acceptDeadline?.Token ?? lifetime, authentication);
+            acceptDeadline?.CancelAfter(Timeout.InfiniteTimeSpan);
+
             if (!_dcc.Requests.TryTransition(request.Id, DccRequestState.Connected, null, out var connected))
             {
                 await transport.DisposeAsync();
@@ -1918,6 +1929,16 @@ internal sealed partial class ClientApplication
         }
         catch (OperationCanceledException) when (pending.Lifetime.IsCancellationRequested)
         {
+        }
+        catch (OperationCanceledException) when (acceptDeadline?.IsCancellationRequested == true)
+        {
+            var protocol = DccProtocolName(request.Offer);
+            if (_dcc.Requests.TryTransition(request.Id, DccRequestState.Failed,
+                    $"The DCC {protocol} connection timed out", out var failed))
+            {
+                PublishDccState(failed!,
+                    $"DCC {protocol} request #{request.Id} failed: connection timed out");
+            }
         }
         catch (Exception exception) when (exception is SocketException or IOException or InvalidOperationException or
             System.Security.Authentication.AuthenticationException)
@@ -1930,6 +1951,7 @@ internal sealed partial class ClientApplication
         }
         finally
         {
+            acceptDeadline?.Dispose();
             await RemoveDccChatListenerAsync(request.Id, pending);
         }
     }
