@@ -84,54 +84,64 @@ public sealed class DccFileSendTransport : IAsyncDisposable
         var previousLow = unchecked((uint)initialOffset);
         var acknowledgementBase = initialOffset & ~((long)uint.MaxValue);
         var clock = Stopwatch.StartNew();
+        var lastProgressOffset = initialOffset;
+        using var inactivity = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        inactivity.CancelAfter(timeout);
 
-        while (sent < expectedBytes)
+        try
         {
-            var requested = (int)Math.Min(buffer.Length, expectedBytes - sent);
-            var count = await source.ReadAsync(buffer.AsMemory(0, requested), cancellationToken)
-                .ConfigureAwait(false);
-            if (count == 0)
+            while (sent < expectedBytes)
             {
-                throw new EndOfStreamException(
-                    $"The source file ended after {sent} of {expectedBytes} bytes.");
-            }
-
-            await _stream.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-            sent += count;
-
-            while (acknowledged < sent)
-            {
-                using var inactivity = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                inactivity.CancelAfter(timeout);
-                try
-                {
-                    await _stream.ReadExactlyAsync(acknowledgement, inactivity.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    throw new TimeoutException(
-                        $"The DCC receiver stopped acknowledging data for {timeout.TotalSeconds:0} seconds.");
-                }
-                catch (EndOfStreamException)
+                var requested = (int)Math.Min(buffer.Length, expectedBytes - sent);
+                var count = await source.ReadAsync(buffer.AsMemory(0, requested), inactivity.Token)
+                    .ConfigureAwait(false);
+                if (count == 0)
                 {
                     throw new EndOfStreamException(
-                        $"The DCC receiver closed the connection after acknowledging {acknowledged} of {expectedBytes} bytes.");
+                        $"The source file ended after {sent} of {expectedBytes} bytes.");
                 }
 
-                var low = BinaryPrimitives.ReadUInt32BigEndian(acknowledgement);
-                if (low < previousLow && previousLow - low > uint.MaxValue / 2)
+                await _stream.WriteAsync(buffer.AsMemory(0, count), inactivity.Token).ConfigureAwait(false);
+                sent += count;
+
+                while (acknowledged < sent)
                 {
-                    acknowledgementBase += 1L << 32;
-                }
-                previousLow = low;
-                // A malformed or premature acknowledgement cannot acknowledge bytes that have not
-                // actually been written yet. Clamp to this batch rather than trusting the peer.
-                acknowledged = Math.Min(sent, acknowledgementBase + low);
-                progress?.Invoke(new DccSendProgress(sent, acknowledged, expectedBytes, clock.Elapsed, initialOffset));
-            }
-        }
+                    try
+                    {
+                        await _stream.ReadExactlyAsync(acknowledgement, inactivity.Token).ConfigureAwait(false);
+                    }
+                    catch (EndOfStreamException)
+                    {
+                        throw new EndOfStreamException(
+                            $"The DCC receiver closed the connection after acknowledging {acknowledged} of {expectedBytes} bytes.");
+                    }
 
-        await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    var low = BinaryPrimitives.ReadUInt32BigEndian(acknowledgement);
+                    if (low < previousLow && previousLow - low > uint.MaxValue / 2)
+                    {
+                        acknowledgementBase += 1L << 32;
+                    }
+                    previousLow = low;
+                    var reportedOffset = acknowledgementBase + low;
+                    // Clamp to the bytes written so far. Only an in-range ACK can extend the deadline.
+                    acknowledged = Math.Min(sent, reportedOffset);
+                    if (reportedOffset > lastProgressOffset && reportedOffset <= sent)
+                    {
+                        lastProgressOffset = reportedOffset;
+                        inactivity.CancelAfter(timeout);
+                    }
+
+                    progress?.Invoke(new DccSendProgress(sent, acknowledged, expectedBytes, clock.Elapsed, initialOffset));
+                }
+            }
+
+            await _stream.FlushAsync(inactivity.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (
+            inactivity.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No transfer progress for {timeout.TotalSeconds:0.###} seconds");
+        }
         if (expectedBytes == initialOffset)
         {
             progress?.Invoke(new DccSendProgress(initialOffset, initialOffset, expectedBytes, clock.Elapsed, initialOffset));

@@ -62,6 +62,7 @@ internal static class DccTests
         suite.Add("DCC SEND sender completes zero-byte files", SendSenderCompletesZeroBytesAsync);
         suite.Add("DCC SEND sender resumes from the negotiated offset", SendSenderResumesAsync);
         suite.Add("DCC SEND sender ignores premature acknowledgements", SendSenderIgnoresPrematureAcknowledgementsAsync);
+        suite.Add("DCC SEND times out when acknowledgements stop advancing", SendSenderTimesOutWithRepeatedAcknowledgementsAsync);
         suite.Add("DCC SEND operations stop while waiting for peer traffic when canceled", SendOperationsRespectCancellationAsync);
         suite.Add("DCC passive SEND reverses the listener and connector roles", PassiveSendReversesTransportAsync);
         suite.Add("Secure DCC SEND negotiates TLS and transfers with acknowledgements", () => SecureSendTransfersAsync());
@@ -1318,6 +1319,39 @@ internal static class DccTests
         await sender.SendAsync(source, payload.Length, cancellationToken: timeout.Token);
         await receiverTask;
         Assert.True(payload.SequenceEqual(received.ToArray()));
+    }
+
+    private static async ValueTask SendSenderTimesOutWithRepeatedAcknowledgementsAsync()
+    {
+        const int fileSize = 16;
+        await using var listener = DccFileSendListener.Start(IPAddress.Loopback, DccPortRange.Random);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var receiver = new TcpClient();
+        var accepting = listener.AcceptAsync(guard.Token).AsTask();
+        await receiver.ConnectAsync(IPAddress.Loopback, listener.Port, guard.Token);
+        await using var sender = await accepting;
+        using var source = new MemoryStream(new byte[fileSize]);
+
+        var acknowledgementsRead = 0;
+        var sending = sender.SendAsync(
+            source, fileSize,
+            _ => Interlocked.Increment(ref acknowledgementsRead),
+            acknowledgementTimeout: TimeSpan.FromSeconds(1),
+            cancellationToken: guard.Token).AsTask();
+
+        var stream = receiver.GetStream();
+        await stream.ReadExactlyAsync(new byte[fileSize], guard.Token);
+
+        var acknowledgement = new byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32BigEndian(acknowledgement, 1);
+        while (!sending.IsCompleted)
+        {
+            await stream.WriteAsync(acknowledgement, guard.Token);
+            await Task.Delay(50, guard.Token);
+        }
+
+        await Assert.ThrowsAsync<TimeoutException>(() => sending);
+        Assert.True(acknowledgementsRead >= 2, "The sender should process repeated acknowledgements before timing out.");
     }
 
     private static async ValueTask SendOperationsRespectCancellationAsync()

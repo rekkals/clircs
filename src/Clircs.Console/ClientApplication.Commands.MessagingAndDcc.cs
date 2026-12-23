@@ -1509,7 +1509,13 @@ internal sealed partial class ClientApplication
         {
             var authentication = CreateSdccAuthentication(request, outgoing.Lifetime.Token);
             await using var transport = await outgoing.Listener!.AcceptAsync(outgoing.Lifetime.Token, authentication);
-            await CompleteOutgoingDccSendAsync(request, outgoing, transport);
+            if (!_dcc.Requests.TryTransition(request.Id, DccRequestState.Connecting, null, out var connecting) &&
+                connecting?.State != DccRequestState.Connecting)
+            {
+                return;
+            }
+
+            await CompleteOutgoingDccSendAsync(connecting!, outgoing, transport);
         }
         catch (OperationCanceledException) when (outgoing.Lifetime.IsCancellationRequested)
         {
