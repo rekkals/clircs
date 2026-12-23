@@ -80,6 +80,7 @@ internal sealed partial class ClientApplication
                     channelSettings?.ExemptOperators ?? false,
                     personalSettings?.ExemptProtected ?? channelSettings!.ExemptProtected,
                     item.Detector,
+                    protectionTarget?.Member,
                     out var directory);
                 var location = channel ?? "private messages";
                 var prefix =
@@ -474,6 +475,7 @@ internal sealed partial class ClientApplication
         bool exemptOperators,
         bool exemptProtected,
         ProtectionDetector detector,
+        ChannelMemberState? affectedMember,
         out NetworkUserDirectory? directory)
     {
         directory = null;
@@ -482,8 +484,9 @@ internal sealed partial class ClientApplication
         {
             channelState!.TryGetMember(actor, out member);
         }
-        if (OperatorExemptionApplies(detector) && exemptOperators && member is not null &&
-            HasOperatorPrivilege(session.Features, member))
+        var memberForOperatorExemption = detector == ProtectionDetector.Nick ? affectedMember : member;
+        if (OperatorExemptionApplies(detector) && exemptOperators && memberForOperatorExemption is not null &&
+            HasOperatorPrivilege(session.Features, memberForOperatorExemption))
             return "channel operator exemption";
 
         var username = fields.GetValueOrDefault("username") ?? member?.Username;
