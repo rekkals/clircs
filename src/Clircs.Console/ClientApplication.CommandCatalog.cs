@@ -144,7 +144,7 @@ internal sealed partial class ClientApplication
         Register("hostserv", [], "Send a command to HostServ.", ServiceAsync);
         Register("botserv", [], "Send a command to BotServ.", ServiceAsync);
         Register("limitserv", [], "Send a command to LimitServ.", ServiceAsync);
-        Register("set", [], "Inspect or change client settings.", SetAsync);
+        Register("set", [], "Inspect or change client settings.", SetAsync, argumentMode: CommandArgumentMode.Text);
         Register("theme", [], "Show, list, load, or reload themes.", ThemeAsync);
         Register("tls", [], "Show connection TLS status or manage saved certificate pins.", TlsAsync);
         Register("script", [], "Load and manage scripts.", ScriptAsync);
@@ -911,7 +911,7 @@ internal sealed partial class ClientApplication
             "clonedetect" => ("[on|off]", "on", "Detects channel users sharing the same host.", string.Empty),
             "datechange" => ("[on|off]", "on", "Shows date changes in window output.", string.Empty),
             "startup" => ("[on|off]", "on", "Shows the startup presentation at launch and on new connections.", string.Empty),
-            "highlight" => ("[on|off]", "on", "Highlights mentions of your nickname and mirrors them into the active window.", string.Empty),
+            "highlight" => ("[on|off|regex [expression]]", "on", "Highlight nickname mentions or matches to a regular expression.", string.Empty),
             "awaylog" => ("[on|off]", "off", "Records incoming private messages and actions while you are away.", string.Empty),
             "status.lagmeter" => ("[on|off]", "on", "Shows connection response time in the status bar.", string.Empty),
             "status.tls" => ("[on|off]", "on", "Shows TLS indicators for server and bouncer connections.", string.Empty),
@@ -984,6 +984,10 @@ internal sealed partial class ClientApplication
         return new PresentationBlock("HELP:", fields, TitleHighlight: $"/set {setting}");
     }
 
+    private string HighlightSettingValue => _preferences.HighlightRegex is not null
+        ? "regex"
+        : _preferences.HighlightNickname ? "on" : "off";
+
     private string? CurrentSettingValue(string setting) => setting switch
     {
         "nickname" => _preferences.Nickname,
@@ -997,7 +1001,7 @@ internal sealed partial class ClientApplication
         "clonedetect" => _preferences.CloneDetection ? "on" : "off",
         "datechange" => _preferences.DateChange ? "on" : "off",
         "startup" => _preferences.Startup ? "on" : "off",
-        "highlight" => _preferences.HighlightNickname ? "on" : "off",
+        "highlight" => HighlightSettingValue,
         "awaylog" => _preferences.AwayLogging ? "on" : "off",
         "status.lagmeter" => _preferences.LagMeter ? "on" : "off",
         "status.tls" => _preferences.StatusTls ? "on" : "off",

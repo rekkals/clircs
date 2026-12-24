@@ -474,7 +474,8 @@ internal sealed partial class ClientApplication
         _preferences.FloodControl,
         AuthSchat: _preferences.AuthSchat,
         AuthSsend: _preferences.AuthSsend,
-        StripCodes: _preferences.StripCodes);
+        StripCodes: _preferences.StripCodes,
+        HighlightRegex: _preferences.HighlightRegex);
 
     private void SaveAppearanceSettings() => _appearanceStore.Save(CaptureAppearanceSettings());
 
@@ -503,6 +504,7 @@ internal sealed partial class ClientApplication
         _preferences.OnJoinSync = settings.OnJoinSync;
         _preferences.OnJoinModes = settings.OnJoinModes;
         _preferences.HighlightNickname = settings.HighlightNickname;
+        _preferences.HighlightRegex = settings.HighlightRegex;
         _preferences.LagMeter = settings.LagMeter;
         _preferences.StatusTls = settings.StatusTls;
         _preferences.StatusChannelModes = settings.StatusChannelModes;

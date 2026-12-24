@@ -230,6 +230,18 @@ internal sealed partial class ClientApplication
 
     private ValueTask<CommandResult> SetAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken)
     {
+        var settingName = CommandLineParser.ReadArgument(input.RawArguments, out var settingTail);
+        if (string.Equals(settingName, "highlight", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(CommandLineParser.ReadArgument(settingTail, out var expression), "regex",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            input = input with { Arguments = ["highlight", "regex", expression] };
+        }
+        else
+        {
+            input = (CommandInput)CommandLineParser.Parse($"/set {input.RawArguments}");
+        }
+
         if (input.Arguments.Count == 0)
         {
             var fields = new List<PresentationField>
@@ -250,7 +262,7 @@ internal sealed partial class ClientApplication
                 new("clonedetect", _preferences.CloneDetection ? "on" : "off"),
                 new("kickrejoin", _preferences.AutoRejoinOnKick ? "on" : "off"),
                 new("datechange", _preferences.DateChange ? "on" : "off"),
-                new("highlight", _preferences.HighlightNickname ? "on" : "off"),
+                new("highlight", HighlightSettingValue),
                 new("awaylog", _preferences.AwayLogging ? "on" : "off"),
                 new("startup", _preferences.Startup ? "on" : "off"),
                 new("floodcontrol", _preferences.FloodControl ? "on" : "off"),
@@ -371,11 +383,38 @@ internal sealed partial class ClientApplication
                 value = BanmaskFormatter.Name(_preferences.BanmaskStyle);
                 break;
             case "highlight":
+                if (input.Arguments[1].Equals("regex", StringComparison.OrdinalIgnoreCase))
+                {
+                    var pattern = input.Arguments[2];
+                    if (pattern.Length == 0)
+                    {
+                        return ValueTask.FromResult(CommandResult.Success(
+                            _preferences.HighlightRegex is { } regex
+                                ? $"Highlight regex is {TerminalTextSanitizer.Sanitize(regex.ToString())}"
+                                : $"No regex set (highlight is {HighlightSettingValue})."));
+                    }
+
+                    try
+                    {
+                        _preferences.HighlightRegex = AppearanceSettings.CreateHighlightRegex(pattern);
+                    }
+                    catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+                    {
+                        return ValueTask.FromResult(CommandResult.Failure(
+                            $"Cannot set highlight regex: {TerminalTextSanitizer.Sanitize(exception.Message)}"));
+                    }
+
+                    value = "regex";
+                    break;
+                }
+
                 if (!TryParseOnOff(value, out var highlightNickname))
                 {
-                    return ValueTask.FromResult(CommandResult.Failure("highlight must be on or off."));
+                    return ValueTask.FromResult(CommandResult.Failure("Usage: /set highlight [on|off|regex [expression]]"));
                 }
+
                 _preferences.HighlightNickname = highlightNickname;
+                _preferences.HighlightRegex = null;
                 break;
             case "awaylog":
                 if (!TryParseOnOff(value, out var awayLogging))

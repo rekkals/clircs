@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Clircs.Infrastructure;
 using Clircs.Networking;
 
@@ -45,7 +46,12 @@ internal sealed record AppearanceSettings(
     bool FloodControl = true,
     bool AuthSchat = false,
     bool AuthSsend = false,
-    bool StripCodes = false);
+    bool StripCodes = false,
+    Regex? HighlightRegex = null)
+{
+    internal static Regex CreateHighlightRegex(string expression) =>
+        new(expression, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, Regex.InfiniteMatchTimeout);
+}
 
 internal sealed class AppearanceSettingsStore
 {
@@ -135,9 +141,13 @@ internal sealed class AppearanceSettingsStore
                 stored.FloodControl,
                 AuthSchat: stored.AuthSchat,
                 AuthSsend: stored.AuthSsend,
-                StripCodes: stored.StripCodes);
+                StripCodes: stored.StripCodes,
+                HighlightRegex: stored.HighlightExpression is { Length: > 0 } expression
+                    ? AppearanceSettings.CreateHighlightRegex(expression)
+                    : null);
         }
-        catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException
+            or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             LoadError = $"Appearance settings '{_path}' are invalid and were left untouched: {exception.Message}";
             return Defaults();
@@ -166,6 +176,7 @@ internal sealed class AppearanceSettingsStore
             OnJoinModes = settings.OnJoinModes,
             FloodControl = settings.FloodControl,
             HighlightNickname = settings.HighlightNickname,
+            HighlightExpression = settings.HighlightRegex?.ToString(),
             LagMeter = settings.LagMeter,
             StatusTls = settings.StatusTls,
             StatusChannelModes = settings.StatusChannelModes,
@@ -250,6 +261,9 @@ internal sealed class AppearanceSettingsStore
         public bool OnJoinModes { get; set; }
         public bool FloodControl { get; set; } = true;
         public bool HighlightNickname { get; set; } = true;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? HighlightExpression { get; set; }
         public bool LagMeter { get; set; } = true;
         public bool StatusTls { get; set; } = true;
         public bool StatusChannelModes { get; set; } = true;

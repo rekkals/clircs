@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Clircs.Transport;
 using Clircs.Users;
 
@@ -30,6 +31,7 @@ internal sealed class ClientPreferences
     public string? DefaultKickMessage { get; set; }
     public string? DefaultQuitMessage { get; set; }
     public bool HighlightNickname { get; set; } = true;
+    public Regex? HighlightRegex { get; set; }
     public bool LagMeter { get; set; } = true;
     public bool StatusTls { get; set; } = true;
     public bool StatusChannelModes { get; set; } = true;

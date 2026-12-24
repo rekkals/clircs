@@ -269,6 +269,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         _preferences.DefaultKickMessage = appearance.DefaultKickMessage;
         _preferences.DefaultQuitMessage = appearance.DefaultQuitMessage;
         _preferences.HighlightNickname = appearance.HighlightNickname;
+        _preferences.HighlightRegex = appearance.HighlightRegex;
         _preferences.LagMeter = appearance.LagMeter;
         _preferences.StatusTls = appearance.StatusTls;
         _preferences.StatusChannelModes = appearance.StatusChannelModes;

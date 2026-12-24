@@ -214,12 +214,27 @@ internal sealed partial class ClientApplication
         }
 
         context.Event = RouteDccProtocolEvent(context.Event);
-        if (context.Event.IsHighlighted &&
-            (!_preferences.HighlightNickname || context.IsReplay))
+        var sessionEvent = context.Event;
+        var highlightRegex = _preferences.HighlightRegex;
+        var isHighlighted = !context.IsReplay && sessionEvent.IsHighlighted &&
+            (highlightRegex is not null || _preferences.HighlightNickname);
+
+        // A foreground highlight copy already carries the result from the source event.
+        if (highlightRegex is not null && !context.IsReplay && !context.IsHighlightEcho)
         {
-            context.Event = context.Event with { IsHighlighted = false };
+            isHighlighted = !context.IsSelfMessage &&
+                sessionEvent.Kind is (SessionEventKind.Message or SessionEventKind.Action) &&
+                sessionEvent.Fields is { } fields &&
+                fields.GetValueOrDefault("channel") is { Length: > 0 } &&
+                fields.GetValueOrDefault("message") is { } text &&
+                highlightRegex.IsMatch(text);
         }
-        context.EchoHighlight = context.Event.IsHighlighted && !context.IsHighlightEcho;
+
+        if (sessionEvent.IsHighlighted != isHighlighted)
+        {
+            context.Event = sessionEvent with { IsHighlighted = isHighlighted };
+        }
+        context.EchoHighlight = isHighlighted && !context.IsHighlightEcho;
         return true;
     }
 
