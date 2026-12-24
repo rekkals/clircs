@@ -105,13 +105,13 @@ internal sealed partial class ClientApplication
                         identity,
                         DateTimeOffset.UtcNow.AddSeconds(personalSettings!.IgnoreSeconds));
                     PublishProtectionAudit(session,
-                        $"{prefix}; IGNORED locally for {FormatDuration(TimeSpan.FromSeconds(personalSettings!.IgnoreSeconds))}.",
+                        $"{prefix} - IGNORED ({FormatDuration(TimeSpan.FromSeconds(personalSettings!.IgnoreSeconds))})",
                         item.Detector, actor, channel, null, isPrivate);
                     continue;
                 }
                 if (channel is null || protectionTarget is not { } target)
                 {
-                    PublishProtectionAudit(session, $"{prefix}; SUPPRESSED - no channel target was available.",
+                    PublishProtectionAudit(session, $"{prefix} - SUPPRESSED (no channel target was available)",
                         item.Detector, actor, channel, "missing channel", isPrivate);
                     continue;
                 }
@@ -124,7 +124,7 @@ internal sealed partial class ClientApplication
                         actionNow,
                         actionNow.AddSeconds(Math.Max(5, detection.Rule.WindowSeconds))))
                 {
-                    PublishProtectionAudit(session, $"{prefix}; SUPPRESSED - a protection action is already pending.",
+                    PublishProtectionAudit(session, $"{prefix} - SUPPRESSED (a protection action is already pending)",
                         item.Detector, actor, channel, "action already pending", isPrivate);
                     continue;
                 }
@@ -306,7 +306,7 @@ internal sealed partial class ClientApplication
 
             if (GetSuppression() is { } suppression)
             {
-                PublishProtectionAudit(session, $"{auditPrefix}; SUPPRESSED - {suppression.Message}.",
+                PublishProtectionAudit(session, $"{auditPrefix} - SUPPRESSED ({suppression.Message})",
                     detector, actor, channelName, suppression.Reason, false);
                 return;
             }
@@ -319,7 +319,7 @@ internal sealed partial class ClientApplication
                 if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(host))
                 {
                     PublishProtectionAudit(session,
-                        $"{auditPrefix}; SUPPRESSED - no synchronized address is available for {targetNick}.",
+                        $"{auditPrefix} - SUPPRESSED (no synchronized address is available for {targetNick})",
                         detector, actor, channelName, "missing synchronized address", false);
                     return;
                 }
@@ -337,7 +337,7 @@ internal sealed partial class ClientApplication
                                 session, channelName, mask, TimeSpan.FromSeconds(settings.BanSeconds))
                             : null))
                 {
-                    PublishProtectionAudit(session, $"{auditPrefix}; SUPPRESSED - protection conditions changed.",
+                    PublishProtectionAudit(session, $"{auditPrefix} - SUPPRESSED (protection conditions changed)",
                         detector, actor, channelName, "protection conditions changed", false);
                     return;
                 }
@@ -351,16 +351,16 @@ internal sealed partial class ClientApplication
                     SessionWorkToken(session)))
             {
                 var result = banMask is null
-                    ? "SUPPRESSED - kick skipped"
-                    : $"Ban {banMask} sent; kick skipped";
-                PublishProtectionAudit(session, $"{auditPrefix}; {result} because the protection conditions changed.",
+                    ? "SUPPRESSED (protection conditions changed before the kick)"
+                    : $"BAN sent ({banMask}), KICK skipped (protection conditions changed)";
+                PublishProtectionAudit(session, $"{auditPrefix} - {result}",
                     detector, actor, channelName, "protection conditions changed", false);
                 return;
             }
             var action = settings.Action == ChannelProtectionAction.KickBan
-                ? $"KICKBAN sent to {targetNick} using {banMask}"
+                ? $"KICKBAN sent to {targetNick} ({banMask})"
                 : $"KICK sent to {targetNick}";
-            PublishProtectionAudit(session, $"{auditPrefix}; {action}.",
+            PublishProtectionAudit(session, $"{auditPrefix} - {action}",
                 detector, actor, channelName, null, false);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
@@ -371,7 +371,7 @@ internal sealed partial class ClientApplication
         {
             if (FindSession(session.State.Id) is not null)
             {
-                PublishProtectionAudit(session, $"{auditPrefix}; ACTION FAILED - {exception.Message}",
+                PublishProtectionAudit(session, $"{auditPrefix} - ACTION FAILED ({exception.Message})",
                     detector, actor, channelName, "action failed", false);
             }
         }
