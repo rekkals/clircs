@@ -183,12 +183,13 @@ public sealed class IrcClientConnection : IAsyncDisposable
         string command,
         IReadOnlyList<string> parameters,
         Func<bool> canWrite,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? afterWrite = null)
     {
         var outbound = _outbound ?? throw new InvalidOperationException("Not connected to a server.");
         var line = IrcLineBuilder.Build(command, parameters.ToArray());
         if (!await outbound.Enqueue(line, IrcOutboundPriority.Automation, cancellationToken,
-                cancelBeforeSend: true, canWrite: canWrite).ConfigureAwait(false))
+                cancelBeforeSend: true, afterWrite: afterWrite, canWrite: canWrite).ConfigureAwait(false))
         {
             return false;
         }

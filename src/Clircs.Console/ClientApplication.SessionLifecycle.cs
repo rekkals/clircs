@@ -148,8 +148,7 @@ internal sealed partial class ClientApplication
         CancelReconnectUnsafe(session.State.Id);
         closingRuntime?.Notify.Stop();
         closingRuntime?.Getnick.Reset();
-        foreach (var timedBan in _sessionTransientState.TimedBansFor(session.State.Id))
-            timedBan.Cancel();
+        _sessionTransientState.CancelTimedBans(session.State.Id);
 
         Exception? disconnectFailure = null;
         try

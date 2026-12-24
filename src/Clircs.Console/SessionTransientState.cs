@@ -1,4 +1,5 @@
 using Clircs.Identity;
+using Clircs.Protocol;
 
 namespace Clircs.ConsoleClient;
 
@@ -6,28 +7,57 @@ namespace Clircs.ConsoleClient;
 internal sealed class SessionTransientState
 {
     private readonly object _gate = new();
-    private readonly Dictionary<Guid, (NetworkSessionId SessionId, CancellationTokenSource Timer)> _timedBans = [];
+    private readonly Dictionary<TimedBanKey, CancellationTokenSource> _timedBans = [];
     private readonly HashSet<NetworkSessionId> _autojoinStarted = [];
     private readonly Dictionary<NetworkSessionId, HashSet<string>> _awayAcknowledgedSenders = [];
 
-    public void AddTimedBan(Guid timerId, NetworkSessionId sessionId, CancellationTokenSource timer)
-    {
-        lock (_gate) _timedBans.Add(timerId, (sessionId, timer));
-    }
-
-    public void RemoveTimedBan(Guid timerId)
-    {
-        lock (_gate) _timedBans.Remove(timerId);
-    }
-
-    public CancellationTokenSource[] TimedBansFor(NetworkSessionId sessionId)
+    public void ReplaceTimedBan(TimedBanKey key, CancellationTokenSource timer)
     {
         lock (_gate)
         {
-            return _timedBans.Values
-                .Where(item => item.SessionId == sessionId)
-                .Select(item => item.Timer)
+            _timedBans.TryGetValue(key, out var previous);
+            _timedBans[key] = timer;
+            previous?.Cancel();
+        }
+    }
+
+    public bool IsCurrentTimedBan(TimedBanKey key, CancellationTokenSource timer)
+    {
+        lock (_gate)
+        {
+            return ReferenceEquals(_timedBans.GetValueOrDefault(key), timer) &&
+                !timer.IsCancellationRequested;
+        }
+    }
+
+    public void RemoveTimedBan(TimedBanKey key, CancellationTokenSource timer)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_timedBans.GetValueOrDefault(key), timer))
+                _timedBans.Remove(key);
+        }
+    }
+
+    public void CancelTimedBan(TimedBanKey key)
+    {
+        lock (_gate)
+        {
+            if (_timedBans.Remove(key, out var timer))
+                timer.Cancel();
+        }
+    }
+
+    public void CancelTimedBans(NetworkSessionId sessionId)
+    {
+        lock (_gate)
+        {
+            var timers = _timedBans
+                .Where(entry => entry.Key.SessionId == sessionId)
+                .Select(entry => entry.Value)
                 .ToArray();
+            foreach (var timer in timers)
+                timer.Cancel();
         }
     }
 
@@ -70,4 +100,14 @@ internal sealed class SessionTransientState
             _awayAcknowledgedSenders.Remove(sessionId);
         }
     }
+}
+
+internal readonly record struct TimedBanKey(NetworkSessionId SessionId, string Channel, string Mask)
+{
+    public static TimedBanKey Create(
+        NetworkSessionId sessionId,
+        string channel,
+        string mask,
+        IrcCaseMapping caseMapping) =>
+        new(sessionId, IrcCaseFold.Fold(channel, caseMapping), mask.ToUpperInvariant());
 }

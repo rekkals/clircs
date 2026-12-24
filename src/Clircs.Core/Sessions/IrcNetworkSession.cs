@@ -306,7 +306,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         IReadOnlyList<string> parameters,
         IrcOutboundPriority priority = IrcOutboundPriority.Interactive,
         CancellationToken cancellationToken = default,
-        bool cancelBeforeSend = false)
+        bool cancelBeforeSend = false,
+        Action? afterWrite = null)
     {
         var partChannels = string.Equals(command, "PART", StringComparison.OrdinalIgnoreCase) &&
             parameters is { Count: > 0 }
@@ -321,15 +322,17 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             beforeWrite: partChannels is { } channels
                 ? () => CancelQueuedChatForChannels(channels)
                 : null,
-            cancelBeforeSend: cancelBeforeSend);
+            cancelBeforeSend: cancelBeforeSend,
+            afterWrite: afterWrite);
     }
 
     public ValueTask<bool> SendAutomationIfAsync(
         string command,
         IReadOnlyList<string> parameters,
         Func<bool> canWrite,
-        CancellationToken cancellationToken) =>
-        _connection.SendAutomationIfAsync(command, parameters, canWrite, cancellationToken);
+        CancellationToken cancellationToken,
+        Action? afterWrite = null) =>
+        _connection.SendAutomationIfAsync(command, parameters, canWrite, cancellationToken, afterWrite);
 
     public async ValueTask SendModeQueryAsync(
         string channelName,

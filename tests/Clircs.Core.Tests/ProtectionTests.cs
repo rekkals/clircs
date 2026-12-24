@@ -15,6 +15,7 @@ internal static class ProtectionTests
         suite.Add("protection monitor triggers once per evidence window", MonitorTriggersWithCooldown);
         suite.Add("protection detections retain observed elapsed time and readable kick reasons", DetectionReasonsUseObservedTiming);
         suite.Add("temporary protection state expires and remains network scoped", TemporaryStateExpires);
+        suite.Add("a renewed timed ban survives cleanup from its superseded timer", TimedBanReplacementSurvivesOldCleanup);
         suite.Add("protection monitor state can be cleared for one network", MonitorStateClearsPerNetwork);
         suite.Add("temporary protection actions reserve atomically", TemporaryActionsReserveAtomically);
         suite.Add("user and channel policy runtime has one session lifecycle", PolicyRuntimeHasOneLifecycle);
@@ -185,6 +186,36 @@ internal static class ProtectionTests
         tracker.Set(first, "bob!u@h", now.AddSeconds(30));
         tracker.Clear(first);
         Assert.False(tracker.Contains(first, "bob!u@h", now));
+    }
+
+    private static void TimedBanReplacementSurvivesOldCleanup()
+    {
+        var state = new SessionTransientState();
+        var sessionId = NetworkSessionId.New();
+        var originalKey = TimedBanKey.Create(sessionId, "#Test[", "Alice!*@Example.test", IrcCaseMapping.Rfc1459);
+        var renewalKey = TimedBanKey.Create(sessionId, "#test{", "alice!*@example.test", IrcCaseMapping.Rfc1459);
+        var otherSessionKey = renewalKey with { SessionId = NetworkSessionId.New() };
+        using var original = new CancellationTokenSource();
+        using var renewal = new CancellationTokenSource();
+        using var otherSession = new CancellationTokenSource();
+
+        state.ReplaceTimedBan(originalKey, original);
+        state.ReplaceTimedBan(otherSessionKey, otherSession);
+        Assert.True(state.IsCurrentTimedBan(originalKey, original));
+
+        state.ReplaceTimedBan(renewalKey, renewal);
+        Assert.True(original.IsCancellationRequested);
+        Assert.False(state.IsCurrentTimedBan(originalKey, original));
+
+        state.RemoveTimedBan(originalKey, original);
+        Assert.True(state.IsCurrentTimedBan(renewalKey, renewal));
+
+        state.CancelTimedBan(originalKey);
+        Assert.True(renewal.IsCancellationRequested);
+        Assert.False(state.IsCurrentTimedBan(renewalKey, renewal));
+        Assert.True(state.IsCurrentTimedBan(otherSessionKey, otherSession));
+
+        state.RemoveTimedBan(otherSessionKey, otherSession);
     }
 
     private static void MonitorStateClearsPerNetwork()

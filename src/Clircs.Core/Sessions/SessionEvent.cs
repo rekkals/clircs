@@ -38,6 +38,8 @@ public sealed record SessionEvent(
 
     public IReadOnlyList<SessionEventChannel>? AffectedChannels { get; init; }
 
+    public IReadOnlyList<string>? RemovedBanMasks { get; init; }
+
     public ScriptEventDelivery? ScriptDelivery { get; init; }
 }
 

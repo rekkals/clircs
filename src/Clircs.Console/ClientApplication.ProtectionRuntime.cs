@@ -327,26 +327,23 @@ internal sealed partial class ClientApplication
                         detector, actor, channelName, "missing synchronized address", false);
                     return;
                 }
-                banMask = BanmaskFormatter.Create(
+                var mask = BanmaskFormatter.Create(
                     new ChannelMemberState(targetNick, username, host),
                     _preferences.BanmaskStyle);
+                banMask = mask;
                 if (!await session.SendAutomationIfAsync(
                         "MODE",
-                        [channelName, "+b", banMask],
+                        [channelName, "+b", mask],
                         CanWrite,
-                        SessionWorkToken(session)))
+                        SessionWorkToken(session),
+                        afterWrite: settings.BanSeconds > 0
+                            ? () => ScheduleTimedUnban(
+                                session, channelName, mask, TimeSpan.FromSeconds(settings.BanSeconds))
+                            : null))
                 {
                     PublishProtectionAudit(session, $"{auditPrefix}; SUPPRESSED - protection conditions changed.",
                         detector, actor, channelName, "protection conditions changed", false);
                     return;
-                }
-                if (settings.BanSeconds > 0)
-                {
-                    ScheduleTimedUnban(
-                        session,
-                        channelName,
-                        banMask,
-                        TimeSpan.FromSeconds(settings.BanSeconds));
                 }
             }
 

@@ -650,10 +650,12 @@ public sealed class IrcSessionProcessor
                     if (Features.IsChannel(modeTarget))
                     {
                         var modeBuffer = _state.GetOrCreateBuffer(BufferKind.Channel, modeTarget);
-                        ApplyModes(_state.GetOrCreateChannel(modeTarget), message.Parameters.Skip(1).ToArray(), reset: false);
-                        events.Add(Event(modeBuffer, SessionEventKind.Mode, $"{sender} sets mode {modeChange}", now,
+                        var removedBanMasks = ApplyModes(
+                            _state.GetOrCreateChannel(modeTarget), message.Parameters.Skip(1).ToArray(), reset: false);
+                        var modeEvent = Event(modeBuffer, SessionEventKind.Mode, $"{sender} sets mode {modeChange}", now,
                             Fields(("actor", sender), ("channel", modeTarget), ("modes", message.Parameters[1]),
-                                ("parameters", string.Join(' ', message.Parameters.Skip(2))))));
+                                ("parameters", string.Join(' ', message.Parameters.Skip(2)))));
+                        events.Add(removedBanMasks is null ? modeEvent : modeEvent with { RemovedBanMasks = removedBanMasks });
                     }
                     else
                     {
@@ -2039,11 +2041,11 @@ public sealed class IrcSessionProcessor
         }
     }
 
-    private void ApplyModes(ChannelState channel, IReadOnlyList<string> parameters, bool reset)
+    private IReadOnlyList<string>? ApplyModes(ChannelState channel, IReadOnlyList<string> parameters, bool reset)
     {
         if (parameters.Count == 0)
         {
-            return;
+            return null;
         }
 
         if (reset)
@@ -2051,6 +2053,7 @@ public sealed class IrcSessionProcessor
             channel.ResetModes();
         }
 
+        List<string>? removedBanMasks = null;
         var adding = true;
         var parameterIndex = 1;
         foreach (var mode in parameters[0])
@@ -2086,6 +2089,8 @@ public sealed class IrcSessionProcessor
                 else
                 {
                     channel.RemoveChannelListEntry(mode, parameter);
+                    if (mode == 'b' && !reset)
+                        (removedBanMasks ??= []).Add(parameter);
                 }
             }
             else
@@ -2093,6 +2098,7 @@ public sealed class IrcSessionProcessor
                 channel.SetMode(mode, adding, parameter);
             }
         }
+        return removedBanMasks;
     }
 
     internal static (string Nickname, string? Username, string? Host) ParsePrefix(string? prefix)

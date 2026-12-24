@@ -458,8 +458,10 @@ internal sealed partial class ClientApplication
         }
 
         var reason = input.Arguments.Count > 3 ? string.Join(' ', input.Arguments.Skip(3)) : null;
-        await session!.SendAsync("MODE", [channel.Name, "+b", mask], cancellationToken: cancellationToken);
-        ScheduleTimedUnban(session, channel.Name, mask, duration);
+        await session!.SendAsync(
+            "MODE", [channel.Name, "+b", mask],
+            cancellationToken: cancellationToken,
+            afterWrite: () => ScheduleTimedUnban(session, channel.Name, mask, duration));
         return CommandResult.Success(
             $"Timed ban {mask} set for {FormatDuration(duration)}." +
             (string.IsNullOrWhiteSpace(reason) ? string.Empty : $" Reason: {reason}"));
@@ -471,18 +473,28 @@ internal sealed partial class ClientApplication
         string mask,
         TimeSpan duration)
     {
-        var timerId = Guid.NewGuid();
-        var timer = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _sessionTransientState.AddTimedBan(timerId, session.State.Id, timer);
+        if (RuntimeFor(session) is not { } runtime ||
+            session.CaptureOnlineConnectionToken() is not { } connectionToken)
+        {
+            return;
+        }
 
-        StartSessionWork(
-            session,
-            "timed channel unban",
-            () => RunTimedUnbanAsync(timerId, timer, session, channel, mask, duration));
+        var key = TimedBanKey.Create(session.State.Id, channel, mask, session.State.CaseMapping);
+        var timer = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, connectionToken);
+        _sessionTransientState.ReplaceTimedBan(key, timer);
+
+        if (!runtime.Work.TryStart(
+                "timed channel unban",
+                () => RunTimedUnbanAsync(key, timer, session, channel, mask, duration),
+                (name, exception) => LogUnexpectedSessionWorkFailure(session, name, exception)))
+        {
+            _sessionTransientState.RemoveTimedBan(key, timer);
+            timer.Dispose();
+        }
     }
 
     private async Task RunTimedUnbanAsync(
-        Guid timerId,
+        TimedBanKey key,
         CancellationTokenSource timer,
         IrcNetworkSession session,
         string channel,
@@ -494,8 +506,10 @@ internal sealed partial class ClientApplication
             await Task.Delay(duration, timer.Token);
             if (FindSession(session.State.Id) is not null)
             {
-                await session.SendAsync("MODE", [channel, "-b", mask], IrcOutboundPriority.Automation, timer.Token);
-                PublishStatus(session, SessionEventKind.Mode, $"Timed ban expired in {channel}: {mask}");
+                await session.SendAutomationIfAsync(
+                    "MODE", [channel, "-b", mask],
+                    () => _sessionTransientState.IsCurrentTimedBan(key, timer),
+                    timer.Token);
             }
         }
         catch (OperationCanceledException)
@@ -503,14 +517,15 @@ internal sealed partial class ClientApplication
         }
         catch (Exception exception)
         {
-            if (FindSession(session.State.Id) is not null)
+            if (FindSession(session.State.Id) is not null &&
+                _sessionTransientState.IsCurrentTimedBan(key, timer))
             {
                 PublishStatus(session, SessionEventKind.Error, $"Could not expire timed ban {mask} in {channel}: {exception.Message}");
             }
         }
         finally
         {
-            _sessionTransientState.RemoveTimedBan(timerId);
+            _sessionTransientState.RemoveTimedBan(key, timer);
             timer.Dispose();
         }
     }

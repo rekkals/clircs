@@ -41,6 +41,16 @@ internal sealed partial class ClientApplication
 
     private void QueueInboundSessionEvent(SessionEvent sessionEvent)
     {
+        if (sessionEvent.RemovedBanMasks is { } masks &&
+            sessionEvent.Fields is { } fields &&
+            fields.GetValueOrDefault("replay") != "true" &&
+            fields.GetValueOrDefault("channel") is { } channel &&
+            FindSession(sessionEvent.NetworkSessionId) is { } session)
+        {
+            foreach (var mask in masks)
+                _sessionTransientState.CancelTimedBan(
+                    TimedBanKey.Create(session.State.Id, channel, mask, session.State.CaseMapping));
+        }
         var queued = new QueuedSessionEvent(sessionEvent, CaptureProtectionTarget(sessionEvent));
         if (_inboundSessionEvents.Enqueue(queued) == ResourceQueueWriteResult.CapacityExceeded)
         {
