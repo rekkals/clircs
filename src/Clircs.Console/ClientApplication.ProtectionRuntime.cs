@@ -72,7 +72,7 @@ internal sealed partial class ClientApplication
             {
                 var detection = _userAndChannelPolicy.Evaluate(item, rules[item.Detector]);
                 if (detection is null) continue;
-                var exemption = ProtectionExemption(
+                var isExempt = IsExemptFromProtection(
                     session,
                     channel,
                     actor,
@@ -82,22 +82,18 @@ internal sealed partial class ClientApplication
                     item.Detector,
                     protectionTarget?.Member,
                     out var directory);
+                if (isExempt) continue;
+
                 var location = channel ?? "private messages";
                 var prefix =
                     $"{DetectorName(item.Detector)}: {actor} in {location} reached {detection.Count}/{detection.Rule.Threshold} " +
                     $"within {detection.Rule.WindowSeconds}s";
-                if (exemption is not null)
-                {
-                    PublishProtectionAudit(session, $"{prefix}; SUPPRESSED - {exemption}.",
-                        item.Detector, actor, channel, exemption, isPrivate);
-                    continue;
-                }
                 var monitorOnly =
                     personalSettings?.Action == PersonalProtectionAction.Monitor ||
                     channelSettings?.Action == ChannelProtectionAction.Monitor;
                 if (monitorOnly)
                 {
-                    PublishProtectionAudit(session, $"{prefix}; MONITOR - no IRC action sent.",
+                    PublishProtectionAudit(session, $"{prefix} - MONITOR (no action taken)",
                         item.Detector, actor, channel, null, isPrivate);
                     continue;
                 }
@@ -464,7 +460,7 @@ internal sealed partial class ClientApplication
         return evidence;
     }
 
-    private string? ProtectionExemption(
+    private bool IsExemptFromProtection(
         IrcNetworkSession session,
         string? channel,
         string actor,
@@ -484,20 +480,18 @@ internal sealed partial class ClientApplication
         var memberForOperatorExemption = detector == ProtectionDetector.Nick ? affectedMember : member;
         if (OperatorExemptionApplies(detector) && exemptOperators && memberForOperatorExemption is not null &&
             HasOperatorPrivilege(session.Features, memberForOperatorExemption))
-            return "channel operator exemption";
+            return true;
 
         var username = fields.GetValueOrDefault("username") ?? member?.Username;
         var host = fields.GetValueOrDefault("host") ?? member?.Host;
-        if (username is null || host is null || ProfileFor(session) is not { } profile) return null;
+        if (username is null || host is null || ProfileFor(session) is not { } profile) return false;
         directory = _userAndChannelPolicy.GetDirectory(
             profile.Id,
             () => _userDirectoryStore.Load(profile.Id));
         var match = directory.Match($"{actor}!{username}@{host}", session.State.CaseMapping);
-        if (match.Conflict || match.User is null) return null;
+        if (match.Conflict || match.User is null) return false;
         var roles = match.User.EffectiveRoles(channel, session.State.CaseMapping);
-        if (exemptProtected && roles.HasFlag(UserRole.Protected))
-            return $"{match.User.Handle} is a friend";
-        return null;
+        return exemptProtected && roles.HasFlag(UserRole.Protected);
     }
 
     private void PublishProtectionAudit(
