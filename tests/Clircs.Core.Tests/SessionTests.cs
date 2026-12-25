@@ -12,7 +12,7 @@ internal static class SessionTests
     public static void Register(TestSuite suite)
     {
         suite.Add("005 updates only its network's server features", IsupportUpdatesFeatures);
-        suite.Add("005 retains advertised flags and values", IsupportRetainsAllFeatures);
+        suite.Add("005 retains only the features clircs uses", IsupportRetainsUsedFeatures);
         suite.Add("005 removals restore safe feature defaults", IsupportRemovalsRestoreDefaults);
         suite.Add("malformed known 005 values do not replace valid negotiated state", MalformedIsupportIsRejectedAtomically);
         suite.Add("CASEMAPPING changes reindex pending IRC nickname state", PendingNamesFollowNegotiatedCaseMapping);
@@ -478,17 +478,19 @@ internal static class SessionTests
         Assert.True(processor.Features.ModeTakesParameter('I', adding: false));
     }
 
-    private static void IsupportRetainsAllFeatures()
+    private static void IsupportRetainsUsedFeatures()
     {
         var (_, processor) = CreateProcessor();
         processor.Process(IrcMessageParser.Parse(
-            ":server 005 me EXCEPTS INVEX STATUSMSG=@+ TARGMAX=NAMES:1,WHOIS:1 MONITOR=100 :are supported"));
+            ":server 005 me ACCEPT HOSTLEN=63 STATUSMSG=@+ EXCEPTS TARGMAX=NAMES:1,WHOIS:1 :are supported"));
 
-        Assert.True(processor.Features.Supports("EXCEPTS"));
-        Assert.True(processor.Features.TryGetIsupportValue("EXCEPTS", out var flagValue));
+        Assert.True(processor.Features.Supports("ACCEPT"));
+        Assert.True(processor.Features.TryGetIsupportValue("ACCEPT", out var flagValue));
         Assert.True(flagValue is null);
-        Assert.True(processor.Features.TryGetIsupportValue("TARGMAX", out var targmax));
-        Assert.Equal("NAMES:1,WHOIS:1", targmax!);
+        Assert.True(processor.Features.TryGetIsupportValue("HOSTLEN", out var hostLength));
+        Assert.Equal("63", hostLength!);
+        Assert.False(processor.Features.Supports("EXCEPTS"));
+        Assert.False(processor.Features.TryGetIsupportValue("TARGMAX", out _));
         Assert.Equal("@+", processor.Features.StatusMessagePrefixes);
     }
 

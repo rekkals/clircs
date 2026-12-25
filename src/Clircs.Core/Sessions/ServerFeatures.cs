@@ -295,8 +295,16 @@ public sealed class ServerFeatures
             case "STATUSMSG":
                 StatusMessagePrefixes = value ?? string.Empty;
                 return true;
-            default:
+            case "ACCEPT":
+            case "CALLERID":
+            case "HOSTLEN":
+            case "IRCD":
+            case "MONITOR":
+            case "NICKLEN":
+            case "USERLEN":
                 return true;
+            default:
+                return false;
         }
     }
 
