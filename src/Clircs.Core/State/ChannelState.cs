@@ -32,6 +32,8 @@ public sealed class ChannelState
 
     internal ChannelJoinInformation PendingJoinInformation { get; set; }
 
+    internal bool IsJoined { get; set; }
+
     public bool NamesSynchronized { get; internal set; }
 
     public bool WhoSynchronized { get; internal set; }

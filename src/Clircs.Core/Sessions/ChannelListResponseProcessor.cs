@@ -10,6 +10,7 @@ internal sealed class ChannelListResponseProcessor(
     SessionEventBuilder events)
 {
     private const int MaximumDisplayedMasks = 1_024;
+    private const int MaximumPendingOutsideReports = 16;
 
     private static readonly IReadOnlyDictionary<string, char> EntryNumerics =
         new Dictionary<string, char>(StringComparer.Ordinal)
@@ -32,6 +33,8 @@ internal sealed class ChannelListResponseProcessor(
         };
 
     private readonly List<PendingRequest> _pendingRequests = [];
+    private readonly List<OutsideReport> _outsideReports = [];
+    private bool _outsideReportLimitReached;
 
     public bool TryBeginRequest(string channelName, char mode, out Guid requestId)
     {
@@ -57,6 +60,8 @@ internal sealed class ChannelListResponseProcessor(
     public void Reset()
     {
         _pendingRequests.Clear();
+        _outsideReports.Clear();
+        _outsideReportLimitReached = false;
     }
 
     public bool TryProcess(IrcMessage message, DateTimeOffset now, out IReadOnlyList<SessionEvent> results)
@@ -70,9 +75,8 @@ internal sealed class ChannelListResponseProcessor(
 
         if (EntryNumerics.TryGetValue(message.Command, out var entryMode))
         {
-            AddEntry(message, entryMode);
             results = [];
-            return true;
+            return TryAddEntry(message, entryMode);
         }
 
         if (EndNumerics.TryGetValue(message.Command, out var endMode))
@@ -85,21 +89,16 @@ internal sealed class ChannelListResponseProcessor(
         return false;
     }
 
-    private void AddEntry(IrcMessage message, char mode)
+    private bool TryAddEntry(IrcMessage message, char mode)
     {
-        if (message.Parameters.Count < 3) return;
+        if (message.Parameters.Count < 3) return true;
 
-        var channel = state.GetOrCreateChannel(message.Parameters[1]);
-        if (!channel.IsChannelListSynchronizing(mode))
-        {
-            channel.BeginChannelListSynchronization(mode);
-        }
-
+        var channelName = message.Parameters[1];
         var maskIndex = mode == 'q' && message.Parameters.Count >= 4 &&
             message.Parameters[2].Length == 1 && message.Parameters[2][0] == 'q'
                 ? 3
                 : 2;
-        if (maskIndex >= message.Parameters.Count) return;
+        if (maskIndex >= message.Parameters.Count) return true;
 
         var setBy = maskIndex + 1 < message.Parameters.Count
             ? message.Parameters[maskIndex + 1]
@@ -119,11 +118,43 @@ internal sealed class ChannelListResponseProcessor(
             }
         }
 
-        channel.AddChannelListEntry(new ChannelListEntry(
-            mode,
-            message.Parameters[maskIndex],
-            setBy,
-            setAt));
+        var entry = new ChannelListEntry(mode, message.Parameters[maskIndex], setBy, setAt);
+        var report = FindOutsideReport(channelName, mode);
+        if (report is null &&
+            state.TryGetChannel(channelName, out var channel) &&
+            channel is { IsJoined: true })
+        {
+            if (!channel.IsChannelListSynchronizing(mode))
+            {
+                channel.BeginChannelListSynchronization(mode);
+            }
+
+            channel.AddChannelListEntry(entry);
+            return true;
+        }
+
+        if (report is null)
+        {
+            if (_outsideReportLimitReached || _outsideReports.Count >= MaximumPendingOutsideReports)
+            {
+                _outsideReportLimitReached = true;
+                return false;
+            }
+
+            report = new OutsideReport(channelName, mode);
+            _outsideReports.Add(report);
+        }
+
+        if (report.Entries.Count < MaximumDisplayedMasks || report.Entries.ContainsKey(entry.Mask))
+        {
+            report.Entries[entry.Mask] = entry;
+        }
+        else
+        {
+            report.Truncated = true;
+        }
+
+        return true;
     }
 
     private IReadOnlyList<SessionEvent> Complete(IrcMessage message, char mode, DateTimeOffset now)
@@ -132,17 +163,30 @@ internal sealed class ChannelListResponseProcessor(
 
         var channelName = message.Parameters[1];
         var requestId = CompleteRequest(channelName, mode);
-        var channel = state.GetOrCreateChannel(channelName);
-        if (!channel.IsChannelListSynchronizing(mode))
+        var report = FindOutsideReport(channelName, mode);
+        state.TryGetChannel(channelName, out var channel);
+        IReadOnlyCollection<ChannelListEntry> entries = [];
+        var buffer = state.StatusBuffer;
+        if (report is not null)
         {
-            channel.BeginChannelListSynchronization(mode);
+            entries = report.Entries.Values.ToArray();
+            _outsideReports.Remove(report);
         }
-        channel.CompleteChannelListSynchronization(mode);
+        else if (channel is { IsJoined: true })
+        {
+            if (!channel.IsChannelListSynchronizing(mode))
+            {
+                channel.BeginChannelListSynchronization(mode);
+            }
 
-        var entries = channel.ChannelList(mode);
-        var buffer = state.TryGetBuffer(channelName, out var existingBuffer)
-            ? existingBuffer!
-            : state.StatusBuffer;
+            channel.CompleteChannelListSynchronization(mode);
+            entries = channel.ChannelList(mode);
+            if (state.TryGetBuffer(channelName, out var existingBuffer))
+            {
+                buffer = existingBuffer!;
+            }
+        }
+
         var description = Description(mode);
         var fields = SessionEventBuilder.Fields(
             ("numeric", message.Command),
@@ -154,10 +198,10 @@ internal sealed class ChannelListResponseProcessor(
 
         if (entries.Count == 0)
         {
-            return
-            [
-                events.Create(buffer, SessionEventKind.Server, $"No {description.PluralLower} set", now, fields)
-            ];
+            var text = channel is not { IsJoined: true } && _outsideReportLimitReached
+                ? string.Join(' ', message.Parameters.Skip(1))
+                : $"No {description.PluralLower} set";
+            return [events.Create(buffer, SessionEventKind.Server, text, now, fields)];
         }
 
         var rows = entries
@@ -169,6 +213,9 @@ internal sealed class ChannelListResponseProcessor(
                 entry.SetAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "unknown"
             ]).ToArray();
         var noun = entries.Count == 1 ? description.SingularLower : description.PluralLower;
+        var countText = report is { Truncated: true }
+            ? $"Showing {rows.Length:N0} {noun} (partial result)"
+            : $"{entries.Count} {noun}";
         var presentation = new PresentationBlock(
             description.Title,
             Table: new PresentationTable(
@@ -178,14 +225,21 @@ internal sealed class ChannelListResponseProcessor(
                 MaximumWidths: [PresentationTable.UnboundedWidth, 28, 19]),
             Summary: rows.Length < entries.Count
                 ? $"Showing {rows.Length:N0} of {entries.Count:N0} {noun} (partial result)"
-                : $"{entries.Count} {noun}",
+                : countText,
             TitleHighlight: channelName);
 
         return
         [
             events.Create(buffer, SessionEventKind.Server,
-                $"{description.TitleText} {channelName}: {entries.Count} {noun}", now, fields, presentation)
+                $"{description.TitleText} {channelName}: {countText}", now, fields, presentation)
         ];
+    }
+
+    private OutsideReport? FindOutsideReport(string channelName, char mode)
+    {
+        var comparer = new IrcNameComparer(state.CaseMapping);
+        return _outsideReports.Find(report =>
+            report.Mode == mode && comparer.Equals(report.ChannelName, channelName));
     }
 
     private Guid? CompleteRequest(string channelName, char mode)
@@ -216,6 +270,14 @@ internal sealed class ChannelListResponseProcessor(
     };
 
     private sealed record PendingRequest(Guid Id, string ChannelName, char Mode);
+
+    private sealed record OutsideReport(string ChannelName, char Mode)
+    {
+        public OrderedDictionary<string, ChannelListEntry> Entries { get; } =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        public bool Truncated { get; set; }
+    }
 
     private sealed record ListDescription(
         string Title,

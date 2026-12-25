@@ -293,6 +293,8 @@ public sealed class IrcSessionProcessor
                 joinedState.GetOrAddMember(sender, senderIdentity.Username, senderIdentity.Host);
                 if (IsCurrentNickname(sender))
                 {
+                    joinedState.IsJoined = true;
+
                     if (!string.IsNullOrWhiteSpace(senderIdentity.Username))
                     {
                         _state.SetVisibleUsername(senderIdentity.Username);

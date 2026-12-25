@@ -124,6 +124,7 @@ internal static class SessionTests
         suite.Add("PREFIX CHANMODES and ban changes update channel policy state", ModesAndBansMaintainState);
         suite.Add("channel list numerics produce formatted b e I and q results", ChannelListsAreFormatted);
         suite.Add("channel mode lists cap the display and retain all masks", ChannelListDisplayCapPreservesMasks);
+        suite.Add("out-of-channel ban lists cap and release their temporary report", OutsideChannelListCapsAndResets);
         suite.Add("explicit channel list requests carry routing identities", ChannelListRequestsAreCorrelated);
         suite.Add("empty channel lists produce one concise result", EmptyChannelListsAreConcise);
     }
@@ -3059,6 +3060,38 @@ internal static class SessionTests
         var bans = channel!.Bans;
         Assert.Equal(1_025, bans.Count);
         Assert.True(bans.Contains(lastMask));
+    }
+
+    private static void OutsideChannelListCapsAndResets()
+    {
+        var (state, processor) = CreateProcessor();
+        for (var index = 0; index < 1_024; index++)
+        {
+            processor.Process(IrcMessageParser.Parse(
+                $":server 367 me #outside *!*@host{index:D4}.example ChanOp 1784330926"));
+        }
+
+        const string overflowMask = "*!*@overflow.example";
+        processor.Process(IrcMessageParser.Parse(
+            $":server 367 me #outside {overflowMask} ChanOp 1784330926"));
+        Assert.False(state.TryGetChannel("#outside", out _));
+
+        var result = processor.Process(IrcMessageParser.Parse(
+            ":server 368 me #outside :End of Channel Ban List")).Single();
+        Assert.Equal(state.StatusBuffer.Id, result.BufferId);
+        var presentation = result.Presentation!;
+        var rows = presentation.Table!.Rows;
+        Assert.Equal("BANS:", presentation.Title);
+        Assert.Equal(1_024, rows.Count);
+        Assert.False(rows.Any(row => row[0] == overflowMask));
+        Assert.Equal($"Showing {1_024:N0} bans (partial result)", presentation.Summary!);
+        Assert.False(state.TryGetChannel("#outside", out _));
+
+        var empty = processor.Process(IrcMessageParser.Parse(
+            ":server 368 me #outside :End of Channel Ban List")).Single();
+        Assert.Equal("No bans set", empty.Text);
+        Assert.True(empty.Presentation is null);
+        Assert.False(state.TryGetChannel("#outside", out _));
     }
 
     private static void ChannelListRequestsAreCorrelated()
