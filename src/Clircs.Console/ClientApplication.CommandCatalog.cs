@@ -1162,7 +1162,11 @@ internal sealed partial class ClientApplication
             {
                 case "create":
                     await _logWriter.FlushAsync(cancellationToken);
-                    var path = await Task.Run(_backupManager.Create, cancellationToken);
+                    var path = await Task.Run(() =>
+                    {
+                        _awayMessageStore.Flush();
+                        return _backupManager.Create();
+                    }, cancellationToken);
                     return CommandResult.Success($"Backup created: {path}");
 
                 case "path":

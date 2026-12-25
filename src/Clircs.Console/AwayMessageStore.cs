@@ -28,6 +28,9 @@ internal sealed class AwayMessageStore
     private readonly DurableFileWriter _files;
     private List<AwayMessageEntry> _entries = [];
     private List<AwayMessageSequence> _sequences = [];
+    private bool _hasUnsavedChanges;
+    private bool _saveScheduled;
+    private bool _saveFailureReported;
 
     public AwayMessageStore(string? path = null, DurableFileWriter? files = null)
     {
@@ -49,7 +52,8 @@ internal sealed class AwayMessageStore
         }
     }
 
-    public void Add(AwayMessageEntry entry)
+    // Returns true when this arrival needs to schedule a save.
+    public bool Add(AwayMessageEntry entry)
     {
         lock (_gate)
         {
@@ -79,10 +83,46 @@ internal sealed class AwayMessageStore
                 candidate.RemoveRange(0, candidate.Count - MaximumEntries);
             }
 
-            sequences = RetainSequences(candidate, sequences);
-            SaveUnsafe(candidate, sequences);
+            _sequences = RetainSequences(candidate, sequences);
             _entries = candidate;
-            _sequences = sequences;
+
+            if (_path is null) return false;
+
+            _hasUnsavedChanges = true;
+            if (_saveScheduled) return false;
+
+            _saveScheduled = true;
+            return true;
+        }
+    }
+
+    public string? CompleteScheduledSave()
+    {
+        lock (_gate)
+        {
+            _saveScheduled = false;
+            if (!_hasUnsavedChanges) return null;
+
+            try
+            {
+                SaveUnsafe(_entries, _sequences);
+                return null;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                if (_saveFailureReported) return null;
+
+                _saveFailureReported = true;
+                return exception.Message;
+            }
+        }
+    }
+
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            if (_hasUnsavedChanges) SaveUnsafe(_entries, _sequences);
         }
     }
 
@@ -187,6 +227,9 @@ internal sealed class AwayMessageStore
             Messages = entries.ToList(),
             Sequences = sequences.ToList()
         }, _options));
+
+        _hasUnsavedChanges = false;
+        _saveFailureReported = false;
     }
 
     private static List<AwayMessageSequence> RetainSequences(

@@ -505,6 +505,15 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         }
         _applicationWork.Dispose();
         _lifetime.Dispose();
+
+        try
+        {
+            _awayMessageStore.Flush();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Could not save away messages: {exception.Message}");
+        }
     }
 
     internal ValueTask<CommandResult> ExecuteInputAsync(

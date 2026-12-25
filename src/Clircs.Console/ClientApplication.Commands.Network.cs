@@ -1730,7 +1730,7 @@ internal sealed partial class ClientApplication
         try
         {
             var inbox = AwayInbox(session);
-            inbox.Store.Add(new AwayMessageEntry(
+            var scheduleSave = inbox.Store.Add(new AwayMessageEntry(
                 Guid.NewGuid(),
                 inbox.Key,
                 inbox.Name,
@@ -1741,6 +1741,24 @@ internal sealed partial class ClientApplication
                 message,
                 sessionEvent.Timestamp,
                 Read: false));
+
+            if (scheduleSave)
+            {
+                var delay = Task.Delay(TimeSpan.FromSeconds(1), _applicationWork.Token);
+                _applicationWork.TryStart(
+                    "save away inbox",
+                    async () =>
+                    {
+                        await delay.ConfigureAwait(false);
+                        if (_awayMessageStore.CompleteScheduledSave() is { } error)
+                        {
+                            DisplayCommandResult(
+                                CommandResult.Failure($"Could not save away messages: {error}"),
+                                new CommandContext(null, _localStatusBuffer.Id));
+                        }
+                    },
+                    LogUnexpectedApplicationWorkFailure);
+            }
 
             var acknowledge = _sessionTransientState.TryAcknowledgeAwaySender(
                 session.State.Id,

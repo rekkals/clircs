@@ -1,4 +1,5 @@
 using Clircs.ConsoleClient;
+using Clircs.Infrastructure;
 
 namespace Clircs.Core.Tests;
 
@@ -15,12 +16,21 @@ internal static class AwayMessageStoreTests
     {
         using var temporary = new TemporaryDirectory();
         var path = Path.Combine(temporary.Path, "away-messages.json");
-        var store = new AwayMessageStore(path);
-        store.Add(Message("profile:one", "EFnet", "Alice", "one"));
-        store.Add(Message("profile:one", "EFnet", "Alice", "two"));
-        store.Add(Message("profile:two", "EFnetAlt", "Alice", "other one"));
-        store.Add(Message("profile:two", "EFnetAlt", "Alice", "other two"));
+        var writes = 0;
+        var store = new AwayMessageStore(path, new DurableFileWriter(_ => writes++));
+        Assert.True(store.Add(Message("profile:one", "EFnet", "Alice", "one")));
+        Assert.False(store.Add(Message("profile:one", "EFnet", "Alice", "two")));
+        Assert.False(store.Add(Message("profile:two", "EFnetAlt", "Alice", "other one")));
+        Assert.Equal(0, writes);
+
+        Assert.True(store.CompleteScheduledSave() is null);
+        Assert.Equal(1, writes);
+        Assert.Equal(1, new AwayMessageStore(path).ForInbox("profile:two").Count);
+
+        Assert.True(store.Add(Message("profile:two", "EFnetAlt", "Alice", "other two")));
         Assert.Equal(1, store.Delete("profile:two", "ALICE", 2));
+        Assert.True(store.CompleteScheduledSave() is null);
+        Assert.Equal(2, writes);
 
         var reloaded = new AwayMessageStore(path);
         var first = reloaded.ForInbox("profile:one");
