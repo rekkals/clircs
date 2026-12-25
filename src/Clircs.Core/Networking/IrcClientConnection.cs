@@ -764,7 +764,13 @@ public sealed class IrcClientConnection : IAsyncDisposable
         {
             var separator = token.IndexOf('=');
             var name = separator < 0 ? token : token[..separator];
-            _advertisedCapabilities[name] = separator < 0 ? null : token[(separator + 1)..];
+            var isSasl = name == "sasl";
+            if (!isSasl && !AutomaticallyRequestedCapabilities.Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            _advertisedCapabilities[name] = isSasl && separator >= 0 ? token[(separator + 1)..] : null;
         }
     }
 
