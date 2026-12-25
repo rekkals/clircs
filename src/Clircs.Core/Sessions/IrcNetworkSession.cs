@@ -1059,6 +1059,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         }
 
         if (message.Command == "366" && message.Parameters.Count >= 2 &&
+            processedEvents.Any(sessionEvent => sessionEvent.Fields?.GetValueOrDefault("onJoin") == "users") &&
             State.TryGetChannel(message.Parameters[1], out var namesChannel))
         {
             ChannelNamesSynchronized?.Invoke(this, namesChannel!);

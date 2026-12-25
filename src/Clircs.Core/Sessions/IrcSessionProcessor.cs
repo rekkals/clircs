@@ -841,7 +841,7 @@ public sealed class IrcSessionProcessor
                 if (message.Parameters.Count >= 3)
                 {
                     var modeChannel = message.Parameters[1];
-                    var (modeRequestId, automaticModeReply) = _channelQueries.CompleteRequest(
+                    var (modeRequestId, automaticModeReply, _) = _channelQueries.CompleteRequest(
                         modeChannel,
                         ChannelQueryKind.Mode,
                         followUpCommand: "329");
@@ -1146,18 +1146,23 @@ public sealed class IrcSessionProcessor
                 if (message.Parameters.Count >= 4)
                 {
                     var namesChannel = message.Parameters[2];
-                    var namesState = _state.TryGetChannel(namesChannel, out var joinedNamesState)
-                        ? joinedNamesState
-                        : _channelQueries.FindNamesState(namesChannel);
+                    var report = _channelQueries.FindNamesReport(namesChannel);
+                    var namesState = report?.Roster;
+                    if (namesState is null &&
+                        _state.TryGetChannel(namesChannel, out var joinedNamesState) &&
+                        joinedNamesState is { NamesSynchronized: false })
+                    {
+                        namesState = joinedNamesState;
+                        namesState.BeginNames();
+                    }
 
                     if (namesState is not null)
                     {
-                        namesState.BeginNames();
                         foreach (var token in message.Parameters[3].Split(
                                      ' ',
                                      StringSplitOptions.RemoveEmptyEntries))
                         {
-                            AddName(namesState, token);
+                            AddName(namesState, token, report);
                         }
                     }
                 }
@@ -1167,19 +1172,21 @@ public sealed class IrcSessionProcessor
                 if (message.Parameters.Count >= 2)
                 {
                     var channelName = message.Parameters[1];
-                    var channel = _state.TryGetChannel(channelName, out var joinedNamesChannel)
-                        ? joinedNamesChannel
-                        : _channelQueries.FindNamesState(channelName);
-                    var requestId = _channelQueries.Complete(
-                        channelName,
-                        ChannelQueryKind.Names);
+                    var (requestId, _, report) = _channelQueries.CompleteRequest(
+                        channelName, ChannelQueryKind.Names);
+                    var channel = report?.Roster;
+                    if (channel is null &&
+                        _state.TryGetChannel(channelName, out var joinedNamesChannel) &&
+                        joinedNamesChannel is { NamesSynchronized: false })
+                    {
+                        channel = joinedNamesChannel;
+                        channel.NamesSynchronized = true;
+                    }
 
                     if (channel is null)
                     {
                         break;
                     }
-
-                    channel.NamesSynchronized = true;
                     var members = channel.Members;
                     var names = members
                         .OrderBy(member => member.Nickname, StringComparer.OrdinalIgnoreCase)
@@ -1215,9 +1222,11 @@ public sealed class IrcSessionProcessor
                             requestId is null
                                 ? $"Users ({channelName}): Total: {members.Count}, Ops: {ops}, Voice: {voices}, Normal: {members.Count - ops - voices}"
                                 : $"NAMES: {channelName}",
-                            Summary: names.Length < members.Count
-                                ? $"Showing {names.Length:N0} of {members.Count:N0} users (partial result)"
-                                : null,
+                            Summary: report?.Truncated == true
+                                ? $"Showing {names.Length:N0} users (partial result)"
+                                : names.Length < members.Count
+                                    ? $"Showing {names.Length:N0} of {members.Count:N0} users (partial result)"
+                                    : null,
                             Grid: names,
                             BracketGridCells: true,
                             TitleHighlight: channelName)));
@@ -1247,7 +1256,7 @@ public sealed class IrcSessionProcessor
                 if (message.Command == "403" ||
                     (message.Command == "477" && deniedChannel.StartsWith('+')))
                 {
-                    var (requestId, automatic) = _channelQueries.CompleteRequest(
+                    var (requestId, automatic, _) = _channelQueries.CompleteRequest(
                         deniedChannel, ChannelQueryKind.Mode);
                     if (requestId is not null || automatic)
                     {
@@ -1459,6 +1468,11 @@ public sealed class IrcSessionProcessor
             }
 
             var manual = fields.GetValueOrDefault("outputRequestId") is not null;
+            if (manual && information == ChannelJoinInformation.Users)
+            {
+                continue;
+            }
+
             if (message.Command == "324")
             {
                 // Keep a manual MODE query's later creation reply outside join filtering.
@@ -2017,7 +2031,7 @@ public sealed class IrcSessionProcessor
     private bool IsCurrentNickname(string nickname) =>
         new IrcNameComparer(_state.CaseMapping).Equals(nickname, CurrentNickname);
 
-    private void AddName(ChannelState channel, string token)
+    private void AddName(ChannelState channel, string token, NamesReport? report)
     {
         var prefixModes = new List<char>();
         var offset = 0;
@@ -2033,6 +2047,13 @@ public sealed class IrcSessionProcessor
         }
 
         var identity = ParsePrefix(token[offset..]);
+        if (report is not null && channel.MemberCount >= MaximumDisplayedNames &&
+            !channel.TryGetMember(identity.Nickname, out _))
+        {
+            report.Truncated = true;
+            return;
+        }
+
         var member = channel.GetOrAddMember(identity.Nickname, identity.Username, identity.Host);
         member.ClearPrefixModes();
         foreach (var mode in prefixModes)

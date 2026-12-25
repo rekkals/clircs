@@ -10,8 +10,15 @@ internal enum ChannelQueryKind
     Mode
 }
 
+internal sealed class NamesReport(ChannelState roster)
+{
+    public ChannelState Roster { get; } = roster;
+    public bool Truncated { get; set; }
+}
+
 internal sealed class ChannelQueryRequestTracker(NetworkSessionState state)
 {
+    private const int MaximumPendingNamesReports = 16;
     private readonly object _gate = new();
     private readonly List<PendingRequest> _pending = [];
 
@@ -27,20 +34,21 @@ internal sealed class ChannelQueryRequestTracker(NetworkSessionState state)
 
         lock (_gate)
         {
-            if (FindIndex(channelName, kind) >= 0)
+            if (FindIndex(channelName, kind) >= 0 ||
+                (kind == ChannelQueryKind.Names &&
+                 _pending.Count(request => request.Kind == ChannelQueryKind.Names) >= MaximumPendingNamesReports))
             {
                 requestId = default;
                 return false;
             }
 
             requestId = Guid.NewGuid();
-            var namesState = kind == ChannelQueryKind.Names &&
-                             !state.TryGetChannel(channelName, out _)
-                ? new ChannelState(channelName, state.CaseMapping)
+            var namesReport = kind == ChannelQueryKind.Names
+                ? new NamesReport(new ChannelState(channelName, state.CaseMapping))
                 : null;
 
             _pending.Add(new PendingRequest(
-                requestId, channelName, kind, namesState, AwaitingWrite: awaitWrite));
+                requestId, channelName, kind, namesReport, AwaitingWrite: awaitWrite));
             return true;
         }
     }
@@ -66,12 +74,12 @@ internal sealed class ChannelQueryRequestTracker(NetworkSessionState state)
         }
     }
 
-    public ChannelState? FindNamesState(string channelName)
+    public NamesReport? FindNamesReport(string channelName)
     {
         lock (_gate)
         {
             var index = FindIndex(channelName, ChannelQueryKind.Names);
-            return index < 0 ? null : _pending[index].NamesState;
+            return index < 0 ? null : _pending[index].Report;
         }
     }
 
@@ -84,7 +92,7 @@ internal sealed class ChannelQueryRequestTracker(NetworkSessionState state)
         string command) =>
         CompleteRequest(channelName, kind, command).RequestId;
 
-    public (Guid? RequestId, bool Automatic) CompleteRequest(
+    public (Guid? RequestId, bool Automatic, NamesReport? Report) CompleteRequest(
         string channelName,
         ChannelQueryKind kind,
         string? followUpCommand = null)
@@ -107,7 +115,7 @@ internal sealed class ChannelQueryRequestTracker(NetworkSessionState state)
                     : null;
             }
 
-            return (requestId, automatic);
+            return (requestId, automatic, request?.Report);
         }
     }
 
@@ -173,7 +181,7 @@ internal sealed class ChannelQueryRequestTracker(NetworkSessionState state)
         Guid Id,
         string ChannelName,
         ChannelQueryKind Kind,
-        ChannelState? NamesState,
+        NamesReport? Report,
         bool AwaitingWrite = false,
         bool Automatic = false);
 }

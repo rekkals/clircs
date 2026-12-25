@@ -1336,10 +1336,15 @@ internal sealed partial class ClientApplication
         }
 
         var channelName = arguments[0];
+        if (session.State.TryGetChannel(channelName, out var channel) &&
+            channel is { NamesSynchronized: false })
+        {
+            return CommandResult.Failure($"The member list for {channel.Name} is not ready yet.");
+        }
+
         if (!session.TryBeginNamesRequest(channelName, out var requestId))
         {
-            return CommandResult.Failure(
-                $"A NAMES request is already in progress for {channelName}");
+            return CommandResult.Failure($"Cannot request NAMES for {channelName} yet. Wait for a pending NAMES reply to finish.");
         }
 
         TrackOutputRequest(session, "names", requestId);

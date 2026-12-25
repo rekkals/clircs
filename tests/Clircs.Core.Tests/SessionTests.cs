@@ -2889,19 +2889,31 @@ internal static class SessionTests
         Assert.False(state.TryGetBuffer("#clirc", out _));
         processor.Process(IrcMessageParser.Parse(
             ":me!self@localhost JOIN #clirc"));
+        processor.Process(IrcMessageParser.Parse(
+            ":server 353 me = #clirc :@me +Alice Bob"));
+        processor.Process(IrcMessageParser.Parse(
+            ":server 366 me #clirc :End of NAMES"));
+        Assert.True(state.TryGetChannel("#clirc", out var channel));
 
         Assert.True(processor.TryBeginNamesRequest("#clirc", out requestId));
         processor.Process(IrcMessageParser.Parse(
-            ":server 353 me = #clirc :@me +Alice Bob"));
+            ":server 353 me = #clirc :me +ReportOnly"));
+
+        Assert.True(channel!.NamesSynchronized);
+        Assert.True(channel.TryGetMember("me", out var self));
+        Assert.True(self!.PrefixModes.Contains('o'));
+        Assert.False(channel.TryGetMember("ReportOnly", out _));
+
         events = processor.Process(IrcMessageParser.Parse(
             ":server 366 me #clirc :End of NAMES"));
 
         Assert.Equal(1, events.Count);
         Assert.Equal("NAMES: #clirc", events[0].Presentation!.Title);
-        Assert.Equal(3, events[0].Presentation!.Grid!.Count);
+        Assert.Equal(2, events[0].Presentation!.Grid!.Count);
+        Assert.True(events[0].Presentation!.Grid!.Contains("+ReportOnly"));
         Assert.True(events[0].Presentation!.Summary is null);
-        Assert.True(state.TryGetChannel("#clirc", out var channel));
-        Assert.Equal(3, channel!.Members.Count);
+        Assert.Equal(3, channel.Members.Count);
+        Assert.False(channel.TryGetMember("ReportOnly", out _));
         Assert.True(state.TryGetBuffer("#clirc", out var channelBuffer));
         Assert.Equal(channelBuffer!.Id, events[0].BufferId);
         Assert.Equal(

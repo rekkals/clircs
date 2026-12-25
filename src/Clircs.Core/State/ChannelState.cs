@@ -46,6 +46,17 @@ public sealed class ChannelState
 
     public DateTimeOffset? CreatedAt { get; internal set; }
 
+    internal int MemberCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _members.Count;
+            }
+        }
+    }
+
     public IReadOnlyCollection<ChannelMemberState> Members
     {
         get
