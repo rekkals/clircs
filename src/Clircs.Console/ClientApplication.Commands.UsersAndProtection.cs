@@ -349,40 +349,80 @@ internal sealed partial class ClientApplication
 
         var scope = persistent ? network : $"{network} (this session only)";
 
+        var runtime = _liveSessions.Runtime(session!);
         if (input.Arguments.Count == 0)
         {
             var entries = directory!.IgnoreEntries;
-            if (entries.Count == 0)
+            var now = DateTimeOffset.UtcNow;
+            var temporaryEntries = runtime?.GetTemporaryIgnores(now) ?? [];
+            if (entries.Count == 0 && temporaryEntries.Length == 0)
             {
                 return ValueTask.FromResult(
                     CommandResult.Success($"No ignore entries are defined for {scope}."));
             }
 
+            var hasTemporaryEntries = temporaryEntries.Length > 0;
             var rows = entries
-                .Select(entry => (IReadOnlyList<string>)new[] { entry })
+                .Select(entry => hasTemporaryEntries
+                    ? (IReadOnlyList<string>)new[] { entry, "" }
+                    : new[] { entry })
+                .Concat(temporaryEntries.Select(ignore => (IReadOnlyList<string>)new[]
+                {
+                    ignore.Entry,
+                    FormatDuration(TimeSpan.FromSeconds(Math.Ceiling((ignore.ExpiresAt - now).TotalSeconds)))
+                }))
                 .ToArray();
 
             return ValueTask.FromResult(CommandResult.Success(new PresentationBlock(
                 "IGNORE:",
-                Table: new PresentationTable(["Entry"], rows),
-                Summary: $"{entries.Count} ignore {(entries.Count == 1 ? "entry" : "entries")}",
+                Table: new PresentationTable(hasTemporaryEntries ? ["Entry", "Remaining"] : ["Entry"], rows),
+                Summary: $"{rows.Length} ignore {(rows.Length == 1 ? "entry" : "entries")}",
                 TitleHighlight: scope)));
         }
 
-        if (input.Arguments.Count != 1)
+        var usage = $"Usage: {HelpUsageOverrides["ignore"]}";
+        if (input.Arguments.Count > 2)
         {
-            return ValueTask.FromResult(
-                CommandResult.Failure("Usage: /ignore [nick|hostmask]"));
+            return ValueTask.FromResult(CommandResult.Failure(usage));
         }
 
         try
         {
             var entry = input.Arguments[0].Trim();
-            directory!.AddIgnore(entry, session!.State.CaseMapping);
+            var mapping = session!.State.CaseMapping;
+            if (input.Arguments.Count == 2)
+            {
+                if (!TryParseDuration(input.Arguments[1], out var duration))
+                {
+                    return ValueTask.FromResult(CommandResult.Failure(usage));
+                }
+
+                if (directory!.IgnoreEntries.Contains(entry, new IrcNameComparer(mapping)))
+                {
+                    return ValueTask.FromResult(
+                        CommandResult.Failure($"Ignore entry '{entry}' already exists."));
+                }
+
+                if (runtime?.TrySetTemporaryIgnore(entry, duration) != true)
+                {
+                    return ValueTask.FromResult(
+                        CommandResult.Failure("Connect to an IRC server before adding a temporary ignore."));
+                }
+
+                return ValueTask.FromResult(CommandResult.Success(
+                    $"Ignoring '{entry}' for {FormatDuration(duration)} on {network}."));
+            }
+
+            directory!.AddIgnore(entry, mapping);
             if (persistent) SaveUserDirectory(directory);
+            runtime?.RemoveTemporaryIgnore(entry);
 
             return ValueTask.FromResult(
                 CommandResult.Success($"Added ignore entry '{entry}' for {scope}."));
+        }
+        catch (OverflowException)
+        {
+            return ValueTask.FromResult(CommandResult.Failure(usage));
         }
         catch (Exception exception) when (
             exception is ArgumentException
@@ -419,16 +459,19 @@ internal sealed partial class ClientApplication
         try
         {
             var entry = input.Arguments[0].Trim();
-            if (!directory!.RemoveIgnore(entry, session!.State.CaseMapping))
+            var removedRegular = directory!.RemoveIgnore(entry, session!.State.CaseMapping);
+            if (removedRegular && persistent) SaveUserDirectory(directory);
+
+            var removedTemporary = _liveSessions.Runtime(session!)?.RemoveTemporaryIgnore(entry) == true;
+            if (!removedRegular && !removedTemporary)
             {
                 return ValueTask.FromResult(
                     CommandResult.Failure($"No ignore entry '{entry}' exists for {scope}."));
             }
 
-            if (persistent) SaveUserDirectory(directory);
-
+            var removalScope = removedRegular ? scope : network;
             return ValueTask.FromResult(
-                CommandResult.Success($"Removed ignore entry '{entry}' from {scope}."));
+                CommandResult.Success($"Removed ignore entry '{entry}' from {removalScope}."));
         }
         catch (Exception exception) when (
             exception is ArgumentException

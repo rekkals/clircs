@@ -121,7 +121,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["remchan"] = "/remchan <handle> <channel>",
             ["chinfo"] = "/chinfo <handle> [channel] <text|none>",
             ["uwhois"] = "/uwhois <handle|nick>",
-            ["ignore"] = "/ignore [nick|hostmask]",
+            ["ignore"] = "/ignore [nick|hostmask [duration]]",
             ["unignore"] = "/unignore <nick|hostmask>",
             ["notify"] = "/notify [command] [arguments]",
             ["accept"] = "/accept [nick,...]",

@@ -2,6 +2,7 @@ using Clircs.Identity;
 using Clircs.Networking;
 using Clircs.Protocol;
 using Clircs.Sessions;
+using Clircs.Users;
 
 namespace Clircs.ConsoleClient;
 
@@ -14,6 +15,9 @@ internal sealed class LiveNetworkSession(
     NetworkProfileId? profileId,
     CancellationToken applicationToken)
 {
+    private readonly object _temporaryIgnoreGate = new();
+    private readonly List<(string Entry, DateTimeOffset ExpiresAt, CancellationToken ConnectionToken)>
+        _temporaryIgnores = [];
     public IrcNetworkSession Session { get; } = session;
 
     public IrcConnectionOptions ConnectionRoute { get; } = connectionRoute;
@@ -33,4 +37,58 @@ internal sealed class LiveNetworkSession(
     public GetnickCoordinator Getnick { get; } = new(new IrcNameComparer(session.State.CaseMapping));
 
     public JoinAttemptRegistry Joins { get; } = new(new IrcNameComparer(session.State.CaseMapping));
+
+    public bool TrySetTemporaryIgnore(string entry, TimeSpan duration)
+    {
+        entry = NetworkUserDirectory.ValidateIgnoreEntry(entry);
+        lock (_temporaryIgnoreGate)
+        {
+            if (Session.CaptureOnlineConnectionToken() is not { } connectionToken)
+            {
+                return false;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            PruneTemporaryIgnoresUnsafe(now);
+
+            var comparer = new IrcNameComparer(Session.State.CaseMapping);
+            _temporaryIgnores.RemoveAll(ignore => comparer.Equals(ignore.Entry, entry));
+            _temporaryIgnores.Add((entry, now + duration, connectionToken));
+            return true;
+        }
+    }
+
+    public bool RemoveTemporaryIgnore(string entry)
+    {
+        lock (_temporaryIgnoreGate)
+        {
+            PruneTemporaryIgnoresUnsafe(DateTimeOffset.UtcNow);
+            var comparer = new IrcNameComparer(Session.State.CaseMapping);
+            return _temporaryIgnores.RemoveAll(ignore => comparer.Equals(ignore.Entry, entry)) > 0;
+        }
+    }
+
+    public (string Entry, DateTimeOffset ExpiresAt)[] GetTemporaryIgnores(DateTimeOffset now)
+    {
+        lock (_temporaryIgnoreGate)
+        {
+            if (_temporaryIgnores.Count == 0) return [];
+            PruneTemporaryIgnoresUnsafe(now);
+            return _temporaryIgnores.Select(ignore => (ignore.Entry, ignore.ExpiresAt)).ToArray();
+        }
+    }
+
+    public void ClearTemporaryIgnores()
+    {
+        lock (_temporaryIgnoreGate)
+        {
+            _temporaryIgnores.Clear();
+        }
+    }
+
+    private void PruneTemporaryIgnoresUnsafe(DateTimeOffset now)
+    {
+        _temporaryIgnores.RemoveAll(ignore =>
+            ignore.ExpiresAt <= now || ignore.ConnectionToken.IsCancellationRequested);
+    }
 }

@@ -184,15 +184,17 @@ public sealed class NetworkUserDirectory
         string nickname,
         string? username,
         string? host,
+        IrcCaseMapping mapping) =>
+        MatchesIgnoreEntries(IgnoreEntries, nickname, username, host, mapping);
+
+    public static bool MatchesIgnoreEntries(
+        IEnumerable<string> entries,
+        string nickname,
+        string? username,
+        string? host,
         IrcCaseMapping mapping)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nickname);
-
-        string[] entries;
-        lock (_gate)
-        {
-            entries = _ignoreEntries.ToArray();
-        }
 
         var comparer = new IrcNameComparer(mapping);
         var fullAddress = username is not null && host is not null
@@ -322,7 +324,7 @@ public sealed class NetworkUserDirectory
         return previous[value.Length];
     }
 
-    private static string ValidateIgnoreEntry(string entry)
+    public static string ValidateIgnoreEntry(string entry)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entry);
         entry = entry.Trim();

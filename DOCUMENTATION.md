@@ -241,7 +241,7 @@ The usual commands: `/join /part /cycle /msg /query /notice /me /nick /away /bac
 
 `/msg` sends from the active window. It does not open a query by itself. If a query already exists, the outgoing line is recorded there. Incoming private messages open the query. `/query` explicitly opens one.
 
-`/ignore` is available for any assholes you encounter, and `/unignore` for when you've made amends with those assholes after they've messaged you from a different nickname/host and apologized.
+`/ignore` is available for any assholes you encounter, and `/unignore` for when you've made amends with those assholes after they've messaged you from a different nickname/host and apologized. Use `/ignore that_guy 30m` if you only want to ignore that_guy for the next half hour.
 
 `/uptime` displays how long clircs has been running, and you can share it in a conversation with `/uptime say`.
 

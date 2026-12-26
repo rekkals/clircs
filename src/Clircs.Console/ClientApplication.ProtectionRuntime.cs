@@ -170,21 +170,21 @@ internal sealed partial class ClientApplication
             session.State.TryGetBuffer(sessionEvent.BufferId, out var buffer) &&
             buffer!.Kind == BufferKind.Query;
 
-        var permanentlyIgnored = IsPermanentIgnoreCandidate(sessionEvent) &&
-            IsPermanentlyIgnored(
+        var manuallyIgnored = IsManualIgnoreCandidate(sessionEvent) &&
+            IsManuallyIgnored(
                 session.State.Id,
                 actor,
                 fields.GetValueOrDefault("username"),
                 fields.GetValueOrDefault("host"),
                 session.State.CaseMapping);
 
-        var temporarilyIgnored = isPrivate &&
+        var protectionIgnored = isPrivate &&
             _userAndChannelPolicy.IsPersonallyIgnored(
                 session.State.Id,
                 ProtectionIdentityKey(session, actor, fields),
                 DateTimeOffset.UtcNow);
 
-        var ignored = permanentlyIgnored || temporarilyIgnored;
+        var ignored = manuallyIgnored || protectionIgnored;
         if (ignored &&
             session.State.TryGetBuffer(sessionEvent.BufferId, out var ignoredBuffer) &&
             ignoredBuffer!.Kind == BufferKind.Query)
@@ -215,31 +215,34 @@ internal sealed partial class ClientApplication
         fields.GetValueOrDefault("outputFamily") == "ctcp" &&
         fields.GetValueOrDefault("outputEnd") == "true";
 
-    private static bool IsPermanentIgnoreCandidate(SessionEvent sessionEvent) =>
+    private static bool IsManualIgnoreCandidate(SessionEvent sessionEvent) =>
         sessionEvent.Kind is
             SessionEventKind.Message or
             SessionEventKind.Notice or
             SessionEventKind.Action ||
         sessionEvent.Fields?.GetValueOrDefault("event") == "dcc.invalid";
 
-    private bool IsPermanentlyIgnored(
+    private bool IsManuallyIgnored(
         NetworkSessionId sessionId,
         string nickname,
         string? username,
         string? host,
         IrcCaseMapping mapping)
     {
-        if (FindSession(sessionId) is not { } session)
+        if (_liveSessions.Runtime(sessionId) is not { } runtime)
             return false;
 
-        var profile = ProfileFor(session);
+        var profile = ProfileFor(runtime.Session);
         var directory = profile is null
             ? _userAndChannelPolicy.FindSessionIgnoreDirectory(sessionId)
             : _userAndChannelPolicy.GetDirectory(
                 profile.Id,
                 () => _userDirectoryStore.Load(profile.Id));
 
-        return directory?.IsIgnored(nickname, username, host, mapping) == true;
+        var temporaryEntries = runtime.GetTemporaryIgnores(DateTimeOffset.UtcNow);
+        return directory?.IsIgnored(nickname, username, host, mapping) == true ||
+            (temporaryEntries.Length > 0 && NetworkUserDirectory.MatchesIgnoreEntries(
+                temporaryEntries.Select(ignore => ignore.Entry), nickname, username, host, mapping));
     }
 
     private static string ProtectionIdentityKey(

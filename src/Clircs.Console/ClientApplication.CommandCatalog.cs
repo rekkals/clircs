@@ -303,6 +303,7 @@ internal sealed partial class ClientApplication
         ],
         "ignore" =>
         [
+            new("Duration", "Add a temporary ignore. Use s, m, h, or d (1s to 30d)."),
             new("Wildcards", "Hostmask entries support * and ?.")
         ],
         "unignore" =>

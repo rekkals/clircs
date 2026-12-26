@@ -27,8 +27,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
     private readonly ConnectionLagTracker _lagTracker = new();
     private bool _lagMeasurementEnabled = true;
     private readonly AutomaticCtcpReplyLimiter _ctcpReplyLimiter = new();
-    // Persistent ignore storage remains an application concern; the session only
-    // asks whether it should suppress an automatic CTCP reply.
+    // The application owns ignore rules. The session asks whether it
+    // should suppress an automatic CTCP reply.
     private readonly Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? _ignoreMatcher;
     private readonly Func<string, string>? _redactNickServEcho;
     private readonly IrcSessionProcessor _processor;

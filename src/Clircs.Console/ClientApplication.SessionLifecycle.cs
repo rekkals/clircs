@@ -35,7 +35,7 @@ internal sealed partial class ClientApplication
             options,
             new TcpIrcTransportFactory(sessionCertificatePolicy),
             () => _quotes.Next(220),
-            IsPermanentlyIgnored,
+            IsManuallyIgnored,
             redactNickServEcho: ServiceCommandPrivacy.RedactNickServEcho);
         certificateNoticeSessionId = session.State.Id;
         RegisterSession(session, connectionRoute ?? options, profileId, preferredConnectionPosition);
@@ -163,6 +163,7 @@ internal sealed partial class ClientApplication
         {
             if (closingRuntime is not null)
             {
+                closingRuntime.ClearTemporaryIgnores();
                 await closingRuntime.Work.StopAndWaitAsync();
                 closingRuntime.Work.Dispose();
             }
@@ -381,6 +382,7 @@ internal sealed partial class ClientApplication
         _channelSynchronization.ClearSession(session.State.Id);
         if (_liveSessions.Runtime(session) is { } runtime)
         {
+            runtime.ClearTemporaryIgnores();
             runtime.Notify.Stop();
             runtime.Getnick.Reset();
             runtime.Joins.Reset();
