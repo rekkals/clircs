@@ -213,6 +213,7 @@ internal sealed partial class ScriptInstance : IAsyncDisposable
             options.LimitRecursion(64);
             options.MaxStatements(25_000);
             options.TimeoutInterval(TimeSpan.FromMilliseconds(250));
+            options.Constraints.RegexTimeout = TimeSpan.FromMilliseconds(250);
             options.LimitMemory(16 * 1024 * 1024);
             options.Constraints.MaxArraySize = 100_000;
         });

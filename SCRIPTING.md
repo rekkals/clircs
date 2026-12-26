@@ -581,6 +581,7 @@ Each script has its own Jint engine. Commands, window input handlers, and callba
 
 - 25,000 JavaScript statements;
 - 250 milliseconds of execution time;
+- 250 milliseconds per regular expression match;
 - recursion depth 64;
 - 16 MiB of tracked memory;
 - JavaScript arrays no larger than 100,000 elements.
