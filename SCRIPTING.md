@@ -473,7 +473,7 @@ One script may register at most 256 event handlers.
 const settings = JSON.parse(clircs.read(`${clircs.dataDir}/appearance.json`));
 ```
 
-With `read`, `clircs.run("/read rules.txt")` queues playback in the callback's window. Add `--say` to send the file to a connected channel or query. `/read` resolves relative paths from the clircs working directory and supports `--lines` for selection and `--delay` for pacing. Only the user can run `/stop`.
+With `read`, `clircs.run("/read rules.txt")` queues playback in the callback's window. Add `--say` to send the file to a connected channel or query. `/read` resolves relative paths from the `text` folder in the clircs data directory and supports `--lines` for selection and `--delay` for pacing. Only the user can run `/stop`.
 
 ### Requesting clircs Commands
 

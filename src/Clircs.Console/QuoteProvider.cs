@@ -7,9 +7,9 @@ internal sealed class QuoteProvider
 {
     private readonly string _path;
 
-    public QuoteProvider(string dataDirectory, string bundledPath)
+    public QuoteProvider(string textDirectory, string bundledPath)
     {
-        _path = System.IO.Path.Combine(System.IO.Path.GetFullPath(dataDirectory), "quotes.txt");
+        _path = System.IO.Path.Combine(System.IO.Path.GetFullPath(textDirectory), "quotes.txt");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_path)!);
         if (!File.Exists(_path) && File.Exists(bundledPath))
         {

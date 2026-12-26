@@ -245,7 +245,7 @@ The usual commands: `/join /part /cycle /msg /query /notice /me /nick /away /bac
 
 `/uptime` displays how long clircs has been running, and you can share it in a conversation with `/uptime say`.
 
-`/read <file>` reads from and displays a UTF-8 text file in the current window. Add `--say` to send it to the current channel or query. Use `--lines 10` or `--lines 10-20` to select a line or inclusive range, and `--delay 250` to pace output by 250 milliseconds. Quote paths containing spaces.
+`/read <file>` reads from and displays a UTF-8 text file in the current window. Relative paths start in the `text` folder in your clircs data directory. Add `--say` to send it to the current channel or query. Use `--lines 10` or `--lines 10-20` to select a line or inclusive range, and `--delay 250` to pace output by 250 milliseconds. Quote paths containing spaces.
 
 `/stop` cancels the active read and clears queued reads and chat in the current window.
 

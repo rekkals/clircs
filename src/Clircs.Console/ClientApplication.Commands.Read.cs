@@ -22,7 +22,7 @@ internal sealed partial class ClientApplication
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var request = ReadFileRequest.Parse(input.Arguments);
+        var request = ReadFileRequest.Parse(input.Arguments, _textDirectory);
 
         var (session, buffer) = ResolveWindowContext(context);
         if (buffer is null)

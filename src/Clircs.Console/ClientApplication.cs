@@ -159,6 +159,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
     private readonly CommandExecutionCoordinator _commandExecution;
     private readonly ConsolePresenter _presenter = new();
     private readonly string _dataDirectory;
+    private readonly string _textDirectory;
     private readonly BackupManager _backupManager;
     private readonly BackupRestorePhase? _recoveredRestore;
     private readonly LoggingSettingsStore _loggingStore;
@@ -214,6 +215,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         _windowStates.ActivateLocal(_localStatusBuffer.Id);
         dataDirectory ??= ClientDataDirectory.Resolve();
         _dataDirectory = dataDirectory;
+        _textDirectory = System.IO.Path.Combine(System.IO.Path.GetFullPath(dataDirectory), "text");
         _preferences = new ClientPreferences(
             CreateDefaultNickname(),
             CreateDefaultUsername(),
@@ -235,7 +237,9 @@ internal sealed partial class ClientApplication : IAsyncDisposable
         _appearanceStore = new AppearanceSettingsStore(System.IO.Path.Combine(dataDirectory, "appearance.json"));
         _awayMessageStore = new AwayMessageStore(System.IO.Path.Combine(dataDirectory, "away-messages.json"));
         _protectionStore = new ProtectionSettingsStore(System.IO.Path.Combine(dataDirectory, "protection.json"));
-        _quotes = new QuoteProvider(dataDirectory, System.IO.Path.Combine(AppContext.BaseDirectory, "quotes.txt"));
+        _quotes = new QuoteProvider(
+            _textDirectory,
+            System.IO.Path.Combine(AppContext.BaseDirectory, "text", "quotes.txt"));
         var appearance = _appearanceStore.Load();
         if (!string.IsNullOrWhiteSpace(appearance.Nickname)) _preferences.Nickname = appearance.Nickname;
         if (!string.IsNullOrWhiteSpace(appearance.AlternateNickname)) _preferences.AlternateNickname = appearance.AlternateNickname;

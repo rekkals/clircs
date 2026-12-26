@@ -12,7 +12,7 @@ internal sealed record ReadFileRequest(
     private const string Usage =
         "/read <file> [--say] [--lines <number|start-end>] [--delay <milliseconds>]";
 
-    internal static ReadFileRequest Parse(IReadOnlyList<string> arguments)
+    internal static ReadFileRequest Parse(IReadOnlyList<string> arguments, string textDirectory)
     {
         if (arguments.Count == 0 ||
             string.IsNullOrWhiteSpace(arguments[0]) ||
@@ -70,7 +70,9 @@ internal sealed record ReadFileRequest(
 
         try
         {
-            var path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(arguments[0]));
+            var expandedPath = Environment.ExpandEnvironmentVariables(arguments[0]);
+            ArgumentException.ThrowIfNullOrWhiteSpace(expandedPath);
+            var path = Path.GetFullPath(expandedPath, textDirectory);
             return new ReadFileRequest(path, say, lines, delay ?? 0);
         }
         catch (Exception exception) when (

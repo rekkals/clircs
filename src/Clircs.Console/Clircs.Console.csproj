@@ -6,7 +6,7 @@
     <AssemblyName>clircs</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="quotes.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="text\quotes.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\README.md">
       <Link>README.md</Link>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
