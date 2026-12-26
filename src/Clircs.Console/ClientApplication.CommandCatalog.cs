@@ -1161,20 +1161,7 @@ internal sealed partial class ClientApplication
             switch (operation)
             {
                 case "create":
-                    await _logWriter.FlushAsync(cancellationToken);
-                    var (path, restoreLimitIssue) = await Task.Run(() =>
-                    {
-                        _awayMessageStore.Flush();
-                        return _backupManager.Create();
-                    }, cancellationToken);
-
-                    if (restoreLimitIssue is not null)
-                    {
-                        DisplayCommandWarning(
-                            $"{restoreLimitIssue} Use manual recovery for this archive.", context);
-                    }
-
-                    return CommandResult.Success($"Backup created: {path}");
+                    return StartBackup(context);
 
                 case "path":
                     return CommandResult.Success(
@@ -1215,6 +1202,59 @@ internal sealed partial class ClientApplication
             var action = operation == "restore" ? "Restore" : "Backup";
             return CommandResult.Failure($"{action} failed: {exception.Message}");
         }
+    }
+
+    private CommandResult StartBackup(CommandContext context)
+    {
+        if (_backupInProgress)
+        {
+            return CommandResult.Failure("A backup is already in progress.");
+        }
+
+        _backupInProgress = true;
+        if (_applicationWork.TryStart(
+                "backup creation",
+                () => CreateBackupAsync(context),
+                LogUnexpectedApplicationWorkFailure))
+        {
+            return CommandResult.Success();
+        }
+
+        _backupInProgress = false;
+        return CommandResult.Failure("clircs is shutting down.");
+    }
+
+    private async Task CreateBackupAsync(CommandContext context)
+    {
+        CommandResult result;
+        string? restoreLimitIssue = null;
+        try
+        {
+            DisplayCommandResult(CommandResult.Success("Creating backup…"), context);
+            await _logWriter.FlushAsync().ConfigureAwait(false);
+            _awayMessageStore.Flush();
+            var backup = _backupManager.Create();
+            restoreLimitIssue = backup.RestoreLimitIssue;
+            result = CommandResult.Success($"Backup created: {backup.Path}");
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or
+                InvalidDataException or ArgumentException or NotSupportedException)
+        {
+            result = CommandResult.Failure($"Backup failed: {exception.Message}");
+        }
+        finally
+        {
+            _backupInProgress = false;
+        }
+
+        if (restoreLimitIssue is not null)
+        {
+            DisplayCommandWarning(
+                $"{restoreLimitIssue} Use manual recovery for this archive.", context);
+        }
+
+        DisplayCommandResult(result, context);
     }
 
     private async ValueTask<CommandResult> RestoreBackupAsync(

@@ -197,6 +197,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
     private readonly SessionWorkTracker _applicationWork;
     private RecentConnection? _recentConnection;
     private PreparedBackupRestore? _pendingRestore;
+    private volatile bool _backupInProgress;
     private bool _exitRequested;
     public ClientApplication(
         string? dataDirectory = null,

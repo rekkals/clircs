@@ -1328,6 +1328,11 @@ internal sealed partial class ClientApplication
 
     private async ValueTask<CommandResult> QuitAsync(CommandContext context, CommandInput input, CancellationToken cancellationToken)
     {
+        if (_backupInProgress)
+        {
+            return CommandResult.Failure("A backup is in progress. Try /quit again when it finishes.");
+        }
+
         _exitRequested = true;
         await CloseAllSessionsAsync(ResolveQuitMessage(input.RawArguments.Length == 0 ? null : input.RawArguments));
         return CommandResult.Success("Goodbye.");
