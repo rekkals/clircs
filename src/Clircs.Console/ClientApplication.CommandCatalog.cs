@@ -1121,16 +1121,17 @@ internal sealed partial class ClientApplication
             "Configuration",
             [
                 new("Data", _dataDirectory),
+                new("Scripts", Path.Combine(_dataDirectory, "scripts")),
+                new("Themes", Path.Combine(_dataDirectory, "themes")),
+                new("Downloads", _preferences.DccDownloads),
+                new("Logs", _logWriter.RootDirectory),
+                new("Text", _textDirectory),
+                new("Backups", _backupManager.BackupDirectory),
+                new("Users", Path.Combine(_dataDirectory, "users")),
                 new("Settings", Path.Combine(_dataDirectory, "appearance.json")),
                 new("Networks", _profileStore.Path),
                 new("Protection", Path.Combine(_dataDirectory, "protection.json")),
-                new("Users", Path.Combine(_dataDirectory, "users")),
-                new("Themes", Path.Combine(_dataDirectory, "themes")),
-                new("Scripts", Path.Combine(_dataDirectory, "scripts")),
-                new("Backups", _backupManager.BackupDirectory),
-                new("Logging", _loggingStore.Path),
-                new("Logs", _logWriter.RootDirectory),
-                new("DCC downloads", _preferences.DccDownloads)
+                new("Logging", _loggingStore.Path)
             ])));
     }
 
