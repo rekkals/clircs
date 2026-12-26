@@ -195,7 +195,8 @@ internal sealed class BackupManager
             }
             foreach (var file in Directory.EnumerateFiles(directory))
             {
-                if (!Path.GetExtension(file).Equals(".tmp", StringComparison.OrdinalIgnoreCase))
+                if (!Path.GetExtension(file).Equals(".tmp", StringComparison.OrdinalIgnoreCase) &&
+                    (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0)
                 {
                     yield return file;
                 }
