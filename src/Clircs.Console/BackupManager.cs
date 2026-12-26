@@ -23,7 +23,7 @@ internal sealed class BackupManager
 
     public string BackupDirectory { get; }
 
-    public string Create()
+    public (string Path, string? RestoreLimitIssue) Create()
     {
         Directory.CreateDirectory(_dataDirectory);
         Directory.CreateDirectory(BackupDirectory);
@@ -55,10 +55,10 @@ internal sealed class BackupManager
                 }
             }
 
-            ValidateArchive(temporary);
+            var restoreLimitIssue = ValidateArchive(temporary);
             Directory.Delete(snapshotDirectory, recursive: true);
             File.Move(temporary, destination);
-            return destination;
+            return (destination, restoreLimitIssue);
         }
         finally
         {
@@ -127,7 +127,7 @@ internal sealed class BackupManager
         }
     }
 
-    private static void ValidateArchive(string path)
+    private static string? ValidateArchive(string path)
     {
         using var archive = ZipFile.OpenRead(path);
         foreach (var entry in archive.Entries)
@@ -135,6 +135,8 @@ internal sealed class BackupManager
             using var source = entry.Open();
             source.CopyTo(Stream.Null);
         }
+
+        return BackupRestoreArchive.GetRestoreLimitIssue(archive);
     }
 
     public string ResolveRestorePath(string requestedPath)

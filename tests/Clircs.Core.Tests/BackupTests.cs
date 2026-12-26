@@ -96,7 +96,8 @@ internal static class BackupTests
         var manager = new BackupManager(
             temporary.Path + Path.DirectorySeparatorChar,
             () => new DateTimeOffset(2026, 10, 21, 12, 34, 56, TimeSpan.Zero));
-        var created = manager.Create();
+        var (created, restoreLimitIssue) = manager.Create();
+        Assert.True(restoreLimitIssue is null);
         Assert.True(File.Exists(created));
 
         using var archive = ZipFile.OpenRead(created);
@@ -149,7 +150,7 @@ internal static class BackupTests
                     Path.Combine(temporary.Path, "later.json"), "new settings");
             });
 
-        var created = await Task.Run(manager.Create).WaitAsync(TimeSpan.FromSeconds(10));
+        var (created, _) = await Task.Run(manager.Create).WaitAsync(TimeSpan.FromSeconds(10));
         using var archive = ZipFile.OpenRead(created);
         const string logEntry = "logs/EFnet/#clircs/2026-10-21.log";
 
@@ -179,7 +180,7 @@ internal static class BackupTests
         var logPath = Path.Combine(temporary.Path, "logs", "chat.log");
         File.WriteAllText(logPath, "The complete log before capture.");
 
-        var previous = new BackupManager(temporary.Path).Create();
+        var previous = new BackupManager(temporary.Path).Create().Path;
         var previousBytes = File.ReadAllBytes(previous);
         var manager = new BackupManager(
             temporary.Path,
@@ -530,8 +531,26 @@ internal static class BackupTests
             },
             archive =>
             {
+                var expandedBytes = expected.Values.Sum(bytes => (long)bytes.Length);
+                var entryCount = expected.Count + 2;
+
+                var sizeError = Assert.Throws<InvalidDataException>(() =>
+                    BackupRestoreArchive.Extract(
+                        archive, staging.Path,
+                        maximumExpandedBytes: expandedBytes - 1, maximumEntries: entryCount));
+                Assert.True(sizeError.Message.Contains("uncompressed", StringComparison.Ordinal));
+                Assert.False(Directory.EnumerateFileSystemEntries(staging.Path).Any());
+
+                var countError = Assert.Throws<InvalidDataException>(() =>
+                    BackupRestoreArchive.Extract(
+                        archive, staging.Path,
+                        maximumExpandedBytes: expandedBytes, maximumEntries: entryCount - 1));
+                Assert.True(countError.Message.Contains("entries", StringComparison.Ordinal));
+                Assert.False(Directory.EnumerateFileSystemEntries(staging.Path).Any());
+
                 BackupRestoreArchive.Extract(
-                    archive, staging.Path + Path.DirectorySeparatorChar);
+                    archive, staging.Path + Path.DirectorySeparatorChar,
+                    maximumExpandedBytes: expandedBytes, maximumEntries: entryCount);
 
                 Assert.Equal(expected.Count, Directory.EnumerateFiles(
                     staging.Path, "*", SearchOption.AllDirectories).Count());
@@ -619,8 +638,8 @@ internal static class BackupTests
         File.WriteAllText(Path.Combine(logs, "chat.log"), "café こんにちは 😀");
 
         var manager = new BackupManager(temporary.Path);
-        var previousArchive = manager.Create();
-        var archivePath = manager.Create();
+        var previousArchive = manager.Create().Path;
+        var archivePath = manager.Create().Path;
         var previousBytes = File.ReadAllBytes(previousArchive);
         var archiveBytes = File.ReadAllBytes(archivePath);
 
@@ -703,7 +722,7 @@ internal static class BackupTests
         File.WriteAllText(settings, "saved settings");
 
         var manager = new BackupManager(temporary.Path);
-        var archivePath = manager.Create();
+        var archivePath = manager.Create().Path;
         var archiveBytes = File.ReadAllBytes(archivePath);
         File.WriteAllText(settings, "current settings");
 
@@ -726,7 +745,7 @@ internal static class BackupTests
         using var temporary = new TemporaryDirectory();
         var settings = Path.Combine(temporary.Path, "appearance.json");
         File.WriteAllText(settings, "saved settings");
-        var archivePath = new BackupManager(temporary.Path).Create();
+        var archivePath = new BackupManager(temporary.Path).Create().Path;
         File.WriteAllText(settings, "current settings");
 
         using var prepared = PreparedBackupRestore.Create(
@@ -1867,7 +1886,7 @@ internal static class BackupTests
 
             var manager = new BackupManager(DataDirectory);
             manager.Create();
-            var archivePath = manager.Create();
+            var archivePath = manager.Create().Path;
             _archives = Directory.EnumerateFiles(
                     manager.BackupDirectory, "*.zip")
                 .ToDictionary(

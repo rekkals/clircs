@@ -4,6 +4,9 @@ namespace Clircs.ConsoleClient;
 
 internal static class BackupRestoreArchive
 {
+    private const long BytesPerGiB = 1024L * 1024 * 1024;
+    private const long MaximumExpandedBytes = 10 * BytesPerGiB;
+    private const int MaximumEntries = 50_000;
     private static readonly uint[] Crc32Table = CreateCrc32Table();
 
     private static readonly HashSet<string> ReservedDeviceNames =
@@ -59,14 +62,48 @@ internal static class BackupRestoreArchive
         return paths.Values.ToArray();
     }
 
+    public static string? GetRestoreLimitIssue(
+        ZipArchive archive,
+        long maximumExpandedBytes = MaximumExpandedBytes,
+        int maximumEntries = MaximumEntries)
+    {
+        var entries = archive.Entries;
+        if (entries.Count > maximumEntries)
+        {
+            return $"The backup contains {entries.Count:N0} entries. Restore allows up to {maximumEntries:N0}.";
+        }
+
+        var remainingBytes = maximumExpandedBytes;
+        foreach (var entry in entries)
+        {
+            if (entry.Length > remainingBytes)
+            {
+                var limit = maximumExpandedBytes >= BytesPerGiB
+                    ? $"{maximumExpandedBytes / (double)BytesPerGiB:0.##} GiB"
+                    : $"{maximumExpandedBytes:N0} bytes";
+                return $"The backup exceeds the restore limit of {limit} uncompressed.";
+            }
+
+            remainingBytes -= entry.Length;
+        }
+
+        return null;
+    }
+
     public static void Extract(
         ZipArchive archive,
         string destinationDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        long maximumExpandedBytes = MaximumExpandedBytes,
+        int maximumEntries = MaximumEntries)
     {
         ArgumentNullException.ThrowIfNull(archive);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
         cancellationToken.ThrowIfCancellationRequested();
+        if (GetRestoreLimitIssue(archive, maximumExpandedBytes, maximumEntries) is { } issue)
+        {
+            throw new InvalidDataException(issue);
+        }
 
         var entries = Validate(archive);
         var root = Path.TrimEndingDirectorySeparator(

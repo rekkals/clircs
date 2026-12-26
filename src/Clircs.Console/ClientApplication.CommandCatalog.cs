@@ -1162,11 +1162,18 @@ internal sealed partial class ClientApplication
             {
                 case "create":
                     await _logWriter.FlushAsync(cancellationToken);
-                    var path = await Task.Run(() =>
+                    var (path, restoreLimitIssue) = await Task.Run(() =>
                     {
                         _awayMessageStore.Flush();
                         return _backupManager.Create();
                     }, cancellationToken);
+
+                    if (restoreLimitIssue is not null)
+                    {
+                        DisplayCommandWarning(
+                            $"{restoreLimitIssue} Use manual recovery for this archive.", context);
+                    }
+
                     return CommandResult.Success($"Backup created: {path}");
 
                 case "path":
