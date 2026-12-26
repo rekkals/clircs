@@ -894,6 +894,16 @@ public sealed class IrcNetworkSession : IAsyncDisposable
 
     private ValueTask OnMessageReceivedAsync(IrcMessage message)
     {
+        if (message.Command is "JOIN" or "PART" or "TOPIC")
+        {
+            var requiredParameters = message.Command == "TOPIC" ? 2 : 1;
+            if (message.Parameters.Count < requiredParameters ||
+                !Features.IsChannel(message.Parameters[0]) ||
+                message.Parameters[0] == State.StatusBuffer.Name)
+            {
+                return ValueTask.CompletedTask;
+            }
+        }
         var receivedAt = DateTimeOffset.Now;
         if (message.Command == "PONG")
         {

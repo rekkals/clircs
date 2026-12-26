@@ -1109,7 +1109,11 @@ internal static class NetworkingIntegrationTests
             };
             _ = await CompleteEmptyCapabilityNegotiationAsync(reader, writer, "TestNick", timeout.Token);
             await writer.WriteLineAsync(":server 001 TestNick :Welcome".AsMemory(), timeout.Token);
-            await writer.WriteLineAsync(":TestNick!user@host JOIN #clirc".AsMemory(), timeout.Token);
+            await writer.WriteLineAsync(":server 005 TestNick CHANTYPES=#&! :are supported".AsMemory(), timeout.Token);
+            await writer.WriteLineAsync(":TestNick!user@host PART :".AsMemory(), timeout.Token);
+            await writer.WriteLineAsync(":TestNick!user@host JOIN *".AsMemory(), timeout.Token);
+            await writer.WriteLineAsync(":TestNick!user@host TOPIC * :x".AsMemory(), timeout.Token);
+            await writer.WriteLineAsync(":TestNick!user@host JOIN !clirc".AsMemory(), timeout.Token);
             return await ReadClientCommandAsync(reader, writer, timeout.Token);
         }, timeout.Token);
 
@@ -1121,7 +1125,9 @@ internal static class NetworkingIntegrationTests
         var modeQuery = await serverTask;
         listener.Stop();
 
-        Assert.Equal("MODE #clirc", modeQuery!);
+        Assert.Equal("MODE !clirc", modeQuery!);
+        Assert.Equal("!clirc", session.State.Channels.Single().Name);
+        Assert.Equal("!clirc", session.State.Buffers.Single(buffer => buffer.Kind == BufferKind.Channel).Name);
     }
 
     private static async Task<string[]> RunServerAsync(TcpListener listener, CancellationToken cancellationToken)
