@@ -1,5 +1,6 @@
 using System.Globalization;
 using Clircs.Dcc;
+using Clircs.Identity;
 using Clircs.Protocol;
 using Clircs.State;
 
@@ -39,6 +40,8 @@ public sealed class IrcSessionProcessor
     public string CurrentNickname { get; private set; }
 
     public ServerFeatures Features { get; } = new();
+
+    internal Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? QueryIgnoreMatcher { get; init; }
 
     public void ResetForReconnect(string nickname)
     {
@@ -1627,7 +1630,11 @@ public sealed class IrcSessionProcessor
                     ctcp.Length == 6 ? string.Empty : ctcp[7..]);
                 var actionBuffer = isChannel
                     ? _state.GetOrCreateBuffer(BufferKind.Channel, target)
-                    : AutomaticQueryBuffer(selfMessage ? target : sender);
+                    : AutomaticQueryBuffer(selfMessage ? target : sender, message.Prefix, selfMessage);
+                if (actionBuffer is null)
+                {
+                    return;
+                }
                 var displayedAction = actionText.PlainText.Length == 0
                     ? $"* {sender}"
                     : $"* {sender} {actionText.PlainText}";
@@ -1664,7 +1671,11 @@ public sealed class IrcSessionProcessor
         var plainText = formattedText.PlainText;
         var buffer = isChannel
             ? _state.GetOrCreateBuffer(BufferKind.Channel, target)
-            : AutomaticQueryBuffer(selfMessage ? target : sender);
+            : AutomaticQueryBuffer(selfMessage ? target : sender, message.Prefix, selfMessage);
+        if (buffer is null)
+        {
+            return;
+        }
 
         var isHighlighted = isChannel && !selfMessage &&
             ContainsNickname(plainText, CurrentNickname);
@@ -1686,13 +1697,23 @@ public sealed class IrcSessionProcessor
         });
     }
 
-    private BufferState AutomaticQueryBuffer(string sender)
+    private BufferState? AutomaticQueryBuffer(string nickname, string? senderPrefix, bool selfMessage)
     {
         const int maximumAutomaticQueries = 100;
-        if (_state.TryGetBuffer(sender, out var existing)) return existing!;
+        if (_state.TryGetBuffer(nickname, out var existing)) return existing!;
+
+        if (!selfMessage && QueryIgnoreMatcher is { } ignoreMatcher)
+        {
+            var (_, username, host) = ParsePrefix(senderPrefix);
+            if (ignoreMatcher(_state.Id, nickname, username, host, _state.CaseMapping))
+            {
+                return null;
+            }
+        }
+
         return _state.Buffers.Count(buffer => buffer.Kind == BufferKind.Query) >= maximumAutomaticQueries
             ? _state.StatusBuffer
-            : _state.GetOrCreateBuffer(BufferKind.Query, sender);
+            : _state.GetOrCreateBuffer(BufferKind.Query, nickname);
     }
 
     private void ProcessWallops(

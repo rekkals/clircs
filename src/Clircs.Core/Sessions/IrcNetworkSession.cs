@@ -61,7 +61,10 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         Options = options.Validate();
         State = new NetworkSessionState(NetworkSessionId.New(), displayName, IrcCaseMapping.Rfc1459);
         State.ResetForReconnect(Options.Endpoint.UseTls);
-        _processor = new IrcSessionProcessor(State, options.Identity.Nicknames[0]);
+        _processor = new IrcSessionProcessor(State, options.Identity.Nicknames[0])
+        {
+            QueryIgnoreMatcher = ignoreMatcher
+        };
         _ignoreMatcher = ignoreMatcher;
         _redactNickServEcho = redactNickServEcho;
         _connection = new IrcClientConnection(transportFactory);
