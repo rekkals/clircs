@@ -455,6 +455,8 @@ Messages and actions retain their normal event kind when highlighted. `highlight
 
 When present, `fields` is an object whose names depend on the event. IRC events commonly provide values such as `nick`, `username`, `host`, `channel`, `actor`, `reason`, `modes`, or request-routing identifiers. Field values are strings or `null`. Check that `fields` and the particular field exist before using them. For chat events, `fields.message` contains the message body when present. A `message` event can also be a local echo. `fields.replay === "true"` marks playback that clircs recognizes.
 
+Scripts with `events` receive decrypted FiSH chat in the usual `message` and `action` events, with the readable body in `fields.message`. Scripts receive that text even when window logging is off.
+
 When a user quits IRC and clircs removes them from one or more tracked channels, scripts receive one `part` event with `fields.event === "quit"`. A quit with no tracked channel membership produces no callback. A nickname change is delivered once as a `nick` event. For both event types, `bufferId` points to the connection's status window and `affectedChannels` lists the affected channel windows, including those where announcements were hidden. A nickname change with no affected channels has an empty array. Ordinary joins and parts use the affected channel's window as their callback context.
 
 Use a channel's `bufferId` from `affectedChannels` with `clircs.windows.write()` to write there. `clircs.run()` uses the callback's context, so name the channel explicitly when a quit or nick handler runs a command that accepts a channel target.

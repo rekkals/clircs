@@ -51,6 +51,17 @@ internal sealed partial class ClientApplication
                 _sessionTransientState.CancelTimedBan(
                     TimedBanKey.Create(session.State.Id, channel, mask, session.State.CaseMapping));
         }
+        if (sessionEvent.Kind == SessionEventKind.Message &&
+            !sessionEvent.IsFishEncrypted &&
+            sessionEvent.Fields?.GetValueOrDefault("message") is { } message &&
+            !message.StartsWith("+OK ", StringComparison.Ordinal) &&
+            FindSession(sessionEvent.NetworkSessionId) is { } fishSession &&
+            fishSession.State.TryGetBuffer(sessionEvent.BufferId, out var fishBuffer) &&
+            fishBuffer is { Kind: BufferKind.Channel } &&
+            HasFishChannelKey(fishSession, fishBuffer.Name))
+        {
+            sessionEvent = sessionEvent with { IsPlaintextInFishChannel = true };
+        }
         var queued = new QueuedSessionEvent(sessionEvent, CaptureProtectionTarget(sessionEvent));
         if (_inboundSessionEvents.Enqueue(queued) == ResourceQueueWriteResult.CapacityExceeded)
         {

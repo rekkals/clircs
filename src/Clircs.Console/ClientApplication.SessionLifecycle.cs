@@ -36,7 +36,9 @@ internal sealed partial class ClientApplication
             new TcpIrcTransportFactory(sessionCertificatePolicy),
             () => _quotes.Next(220),
             IsManuallyIgnored,
-            redactNickServEcho: ServiceCommandPrivacy.RedactNickServEcho);
+            redactNickServEcho: ServiceCommandPrivacy.RedactNickServEcho,
+            prepareOutgoingChat: PrepareFishChat,
+            decryptIncomingChat: DecryptFishChat);
         certificateNoticeSessionId = session.State.Id;
         RegisterSession(session, connectionRoute ?? options, profileId, preferredConnectionPosition);
 
@@ -1171,7 +1173,7 @@ internal sealed partial class ClientApplication
             await session.SendMessageAsync(channel.Name, $"[{member.Nickname}] {info}", SessionWorkToken(session));
         }
         catch (OperationCanceledException) when (SessionWorkToken(session).IsCancellationRequested) { }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or IrcProtocolException)
         {
             PublishStatus(session, SessionEventKind.Error, $"Could not announce user infoline for {member.Nickname}: {exception.Message}");
         }

@@ -3,6 +3,7 @@ using Clircs.Core.Tests;
 var suite = new TestSuite();
 ProtocolTests.Register(suite);
 ProtocolRoutingTests.Register(suite);
+FishCodecTests.Register(suite);
 DccTests.Register(suite);
 StateAndCommandTests.Register(suite);
 SessionTests.Register(suite);

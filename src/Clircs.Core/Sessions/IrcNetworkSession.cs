@@ -31,6 +31,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
     // should suppress an automatic CTCP reply.
     private readonly Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? _ignoreMatcher;
     private readonly Func<string, string>? _redactNickServEcho;
+    private readonly IrcOutgoingChatPreparation? _prepareOutgoingChat;
+    private readonly Func<IrcNetworkSession, IrcMessage, string?>? _decryptIncomingChat;
     private readonly IrcSessionProcessor _processor;
     private readonly object _healthMonitorGate = new();
     private readonly object _reconnectGate = new();
@@ -55,7 +57,9 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         IIrcTransportFactory transportFactory,
         Func<string?>? versionQuote = null,
         Func<NetworkSessionId, string, string?, string?, IrcCaseMapping, bool>? ignoreMatcher = null,
-        Func<string, string>? redactNickServEcho = null)
+        Func<string, string>? redactNickServEcho = null,
+        IrcOutgoingChatPreparation? prepareOutgoingChat = null,
+        Func<IrcNetworkSession, IrcMessage, string?>? decryptIncomingChat = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         Options = options.Validate();
@@ -67,6 +71,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         };
         _ignoreMatcher = ignoreMatcher;
         _redactNickServEcho = redactNickServEcho;
+        _prepareOutgoingChat = prepareOutgoingChat;
+        _decryptIncomingChat = decryptIncomingChat;
         _connection = new IrcClientConnection(transportFactory);
         _connection.MessageReceived += OnMessageReceivedAsync;
         _connection.Diagnostic += OnDiagnostic;
@@ -492,15 +498,32 @@ public sealed class IrcNetworkSession : IAsyncDisposable
     public CancellationToken? CaptureOnlineConnectionToken() =>
         _connection.CaptureOnlineConnectionToken();
 
+    private IEnumerable<IrcOutgoingChatSegment> PrepareOutgoingChat(
+        string target,
+        string text,
+        bool action = false)
+    {
+        var maximumWireBytes = MaximumRelayTextBytes(
+            "PRIVMSG", target, contentFramingBytes: action ? 9 : 0);
+
+        if (_prepareOutgoingChat?.Invoke(
+                this, target, maximumWireBytes, budget => IrcTextSegmenter.Split(text, budget))
+            is { } prepared)
+        {
+            return prepared;
+        }
+
+        return IrcTextSegmenter.Split(text, maximumWireBytes)
+            .Select(segment => new IrcOutgoingChatSegment(segment, segment));
+    }
+
     public void QueueChatMessage(
         BufferState buffer,
         string text,
         CancellationToken cancellationToken = default,
         bool action = false)
     {
-        var segments = IrcTextSegmenter.Split(
-            text,
-            MaximumRelayTextBytes("PRIVMSG", buffer.Name, contentFramingBytes: action ? 9 : 0));
+        var segments = PrepareOutgoingChat(buffer.Name, text, action);
 
         foreach (var segment in segments)
         {
@@ -519,9 +542,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         var filtered = IrcTextSegmenter.FilterPlaybackText(text);
-        var segments = IrcTextSegmenter.Split(
-            filtered.Length == 0 ? " " : filtered,
-            MaximumRelayTextBytes("PRIVMSG", buffer.Name));
+        var segments = PrepareOutgoingChat(buffer.Name, filtered.Length == 0 ? " " : filtered);
 
         foreach (var segment in segments)
         {
@@ -538,13 +559,13 @@ public sealed class IrcNetworkSession : IAsyncDisposable
 
     private Task QueueChatSegment(
         BufferState buffer,
-        string segment,
+        IrcOutgoingChatSegment segment,
         bool action,
         CancellationToken cancellationToken,
         CancellationToken? playbackConnection = null)
     {
         var target = buffer.Name;
-        var wireText = action ? $"\u0001ACTION {segment}\u0001" : segment;
+        var wireText = action ? $"\u0001ACTION {segment.WireText}\u0001" : segment.WireText;
         Guid? pendingEcho = null;
         var write = _connection.QueueChatLine(
             buffer.Id,
@@ -560,8 +581,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             },
             afterWrite: () =>
             {
-                if (action) RaiseActionEcho(buffer, segment);
-                else RaiseMessageEcho(buffer, target, segment);
+                if (action) RaiseActionEcho(buffer, segment.PlainText, segment.IsFishEncrypted);
+                else RaiseMessageEcho(buffer, target, segment.PlainText, segment.IsFishEncrypted);
             },
             playbackConnection: playbackConnection);
 
@@ -613,20 +634,17 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         CancellationToken cancellationToken = default,
         bool createQueryBuffer = true)
     {
-        var segments = IrcTextSegmenter.Split(
-            text,
-            MaximumRelayTextBytes(
-                "PRIVMSG",
-                target));
+        var segments = PrepareOutgoingChat(target, text);
 
         foreach (var segment in segments)
         {
             await SendMessageCoreAsync(
                 target,
-                segment,
-                segment,
+                segment.WireText,
+                segment.PlainText,
                 cancellationToken,
-                createQueryBuffer).ConfigureAwait(false);
+                createQueryBuffer,
+                segment.IsFishEncrypted).ConfigureAwait(false);
         }
     }
 
@@ -648,7 +666,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         string wireText,
         string? localEchoText,
         CancellationToken cancellationToken,
-        bool createQueryBuffer)
+        bool createQueryBuffer,
+        bool isFishEncrypted = false)
     {
         Guid? pendingEcho = _connection.IsCapabilityEnabled("echo-message")
             ? _echoTracker.Track("PRIVMSG", target, wireText)
@@ -698,10 +717,11 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             return;
         }
 
-        RaiseMessageEcho(buffer, displayTarget, localEchoText);
+        RaiseMessageEcho(buffer, displayTarget, localEchoText, isFishEncrypted);
     }
 
-    private void RaiseMessageEcho(BufferState buffer, string displayTarget, string localEchoText)
+    private void RaiseMessageEcho(
+        BufferState buffer, string displayTarget, string localEchoText, bool isFishEncrypted)
     {
 
         string? nickPrefix = null;
@@ -723,7 +743,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
                 ["nickPrefix"] = nickPrefix,
                 ["message"] = formattedText.PlainText
             },
-            formattedText);
+            formattedText,
+            isFishEncrypted);
     }
 
     public async ValueTask SendNoticeAsync(
@@ -803,19 +824,13 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         string text,
         CancellationToken cancellationToken = default)
     {
-        var segments = IrcTextSegmenter.Split(
-            text,
-            MaximumRelayTextBytes(
-                "PRIVMSG",
-                target,
-                contentFramingBytes: 9));
+        var segments = PrepareOutgoingChat(target, text, action: true);
         var displayTarget =
             Features.NormalizeMessageTarget(target);
 
         foreach (var segment in segments)
         {
-            var wireText =
-                $"\u0001ACTION {segment}\u0001";
+            var wireText = $"\u0001ACTION {segment.WireText}\u0001";
             Guid? pendingEcho = _connection.IsCapabilityEnabled("echo-message")
                 ? _echoTracker.Track(
                     "PRIVMSG",
@@ -846,11 +861,11 @@ public sealed class IrcNetworkSession : IAsyncDisposable
                 : State.GetOrCreateBuffer(
                     BufferKind.Query,
                     target);
-            RaiseActionEcho(buffer, segment);
+            RaiseActionEcho(buffer, segment.PlainText, segment.IsFishEncrypted);
         }
     }
 
-    private void RaiseActionEcho(BufferState buffer, string text)
+    private void RaiseActionEcho(BufferState buffer, string text, bool isFishEncrypted)
     {
         var formattedText = IrcTextFormatting.Parse(text);
         Raise(
@@ -862,7 +877,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
                 ["nick"] = CurrentNickname,
                 ["message"] = formattedText.PlainText
             },
-            formattedText);
+            formattedText,
+            isFishEncrypted);
     }
 
     public ValueTask DisconnectAsync(string reason = "Leaving", CancellationToken cancellationToken = default)
@@ -953,6 +969,17 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             return ValueTask.CompletedTask;
         }
 
+        var decryptedText = message.Command == "PRIVMSG" && message.Parameters.Count >= 2
+            ? _decryptIncomingChat?.Invoke(this, message)
+            : null;
+
+        if (decryptedText is not null)
+        {
+            var parameters = message.Parameters.ToArray();
+            parameters[1] = decryptedText;
+            message = new IrcMessage(message.Prefix, message.Command, parameters, message.Tags);
+        }
+
         if (_redactNickServEcho is { } redactNickServEcho &&
             (message.Command is "PRIVMSG" or "NOTICE") &&
             message.Parameters.Count >= 2 &&
@@ -1026,7 +1053,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             }
             var sessionEvent = processedEvent with
             {
-                ReceivedAt = receivedAt
+                ReceivedAt = receivedAt,
+                IsFishEncrypted = decryptedText is not null
             };
 
             if (!_synchronizationCompleted && message.Command is "PRIVMSG" or "NOTICE")
@@ -1719,7 +1747,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
         SessionEventKind kind,
         string text,
         IReadOnlyDictionary<string, string?>? fields = null,
-        IrcFormattedText? formattedContent = null) =>
+        IrcFormattedText? formattedContent = null,
+        bool isFishEncrypted = false) =>
         EventRaised?.Invoke(new SessionEvent(
             State.Id,
             buffer.Id,
@@ -1729,5 +1758,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             fields?.ToDictionary(
                 pair => pair.Key,
                 pair => pair.Value is null ? null : TerminalTextSanitizer.Sanitize(pair.Value)),
-            FormattedContent: formattedContent));
+            FormattedContent: formattedContent)
+        {
+            IsFishEncrypted = isFishEncrypted
+        });
 }

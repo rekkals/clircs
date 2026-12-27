@@ -4,6 +4,7 @@
     <RootNamespace>Clircs.Infrastructure</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <ProjectReference Include="..\Clircs.Core\Clircs.Core.csproj" />
   </ItemGroup>
 </Project>

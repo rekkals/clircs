@@ -36,6 +36,10 @@ public sealed record SessionEvent(
 
     public bool IsHighlighted { get; init; }
 
+    public bool IsFishEncrypted { get; init; }
+
+    public bool IsPlaintextInFishChannel { get; init; }
+
     public IReadOnlyList<SessionEventChannel>? AffectedChannels { get; init; }
 
     public IReadOnlyList<string>? RemovedBanMasks { get; init; }

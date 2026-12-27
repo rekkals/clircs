@@ -259,6 +259,24 @@ On servers with caller ID, use `/accept` to list allowed nicknames, `/accept <ni
 
 `WHO`, `WHOIS`, `WHOWAS`, `NAMES`, `CTCP`, `WALLOPS`, user notices, server notices, notify announcements, invites, links, channel lists, DNS, and caller-ID notifications have window routing settings. The destination values are `active`, `status`, and `window`. `active` uses that connection's active window; `window` uses a dedicated window for that output on each connection. You'll find all the `*.output` settings in `/set`.
 
+### FiSH
+
+FiSH encrypts channel and private messages, including `/me`, with a shared key. Connect using a saved network profile, then use `/fish set` in the channel or query. You can also name the target explicitly.
+
+```
+/fish set [target] [--cbc|--ecb]
+/fish status [target]
+/fish clear [target]
+```
+
+Enter the shared key at the masked prompt. Keys must be 4–56 UTF-8 bytes. New keys default to CBC. Use `--ecb` if the other client or channel uses ECB. Replacing a key keeps its outgoing mode unless you specify one. Incoming messages can use either mode.
+
+`(FiSH)` in the status bar shows that the channel has a saved key. Plaintext messages in that channel use `!nick!`.
+
+Keys are stored by network profile and target in `fish-keys.json` using Windows DPAPI. Backups include this file. Restoring under a different Windows account or installation may require entering the keys again. `/network remove` clears that profile's FiSH keys.
+
+Window logs and `awaylog` save readable text when enabled. `/debug` shows the original IRC traffic, including the encrypted message on the wire.
+
 ## Channel Management and Protection
 
 Use the `onjoin.users`, `onjoin.topic`, `onjoin.created`, `onjoin.modes`, and `onjoin.sync` settings to choose what appears when you join a channel. Disabled items are also omitted from logs.

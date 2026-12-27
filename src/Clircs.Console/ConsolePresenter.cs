@@ -2303,6 +2303,7 @@ internal sealed class ConsolePresenter
     {
         var semantics = SessionEventPresentation.From(sessionEvent);
         var prefix = EventPrefix(sessionEvent, bufferName);
+
         var defaultColor = _theme.EventColor(sessionEvent);
 
         if (sessionEvent.Kind is SessionEventKind.Message or SessionEventKind.Action &&
@@ -2313,6 +2314,11 @@ internal sealed class ConsolePresenter
             var displayNick = !isAction && _theme.ShowNickPrefix ? $"{semantics.NickPrefix}{nick}" : nick;
             var opening = isAction ? "* " : "<";
             var closing = isAction ? " " : "> ";
+            if (sessionEvent.IsPlaintextInFishChannel)
+            {
+                opening = "!";
+                closing = "! ";
+            }
 
             if (sessionEvent.IsHighlighted)
             {

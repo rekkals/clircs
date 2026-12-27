@@ -314,11 +314,13 @@ internal sealed partial class ClientApplication
 
                 try
                 {
+                    _fishKeys.RemoveProfile(removeProfile.Id);
                     _profileStore.Remove(removeProfile.DisplayName);
                     _networkCredentials.Remove(removeProfile.Id);
                     return ValueTask.FromResult(CommandResult.Success($"Removed network profile {removeProfile.DisplayName}."));
                 }
-                catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+                catch (Exception exception) when (
+                    exception is InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException)
                 {
                     return ValueTask.FromResult(CommandResult.Failure(exception.Message));
                 }

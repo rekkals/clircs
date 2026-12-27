@@ -522,6 +522,7 @@ internal sealed partial class ClientApplication
                 : session.State.UpstreamTls == true;
             fields.Add(FormatStatusNetworkField(
                 number, networkName, _preferences.StatusTls && upstreamTls));
+            var bufferFieldIndex = fields.Count;
             if (buffer.Kind == BufferKind.Status)
             {
                 fields.Add(FormatStatusServerField(
@@ -562,9 +563,7 @@ internal sealed partial class ClientApplication
                 var modes = _preferences.StatusChannelModes
                     ? new string(currentChannel.Modes.Keys.Order().ToArray())
                     : string.Empty;
-                var channelField = FormatStatusChannelField(buffer.Name, modes);
-                var channelFieldIndex = fields.FindIndex(field => field == buffer.Name);
-                if (channelFieldIndex >= 0) fields[channelFieldIndex] = channelField;
+                fields[bufferFieldIndex] = FormatStatusChannelField(buffer.Name, modes);
                 fields.Insert(2, displayedNickname);
 
                 if (_preferences.StatusTotals)
@@ -588,6 +587,10 @@ internal sealed partial class ClientApplication
             else
             {
                 fields.Insert(2, displayedNickname);
+            }
+            if (buffer.Kind == BufferKind.Channel && HasFishChannelKey(session, buffer.Name))
+            {
+                fields[bufferFieldIndex] += "(FiSH)";
             }
         }
 

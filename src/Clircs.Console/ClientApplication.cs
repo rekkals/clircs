@@ -169,6 +169,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
     private readonly TlsCertificatePromptPolicy _tlsCertificatePolicy;
     private readonly NetworkProfileStore _profileStore;
     private readonly NetworkCredentialStore _networkCredentials;
+    private readonly FishKeyStore _fishKeys;
     private readonly SdccLocalCertificateStore _sdccLocalCertificate;
     private readonly ScriptManager _scriptManager;
     private readonly UserDirectoryStore _userDirectoryStore;
@@ -231,6 +232,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             System.IO.Path.Combine(dataDirectory, "trusted-certificates.json"));
         _profileStore = new NetworkProfileStore(System.IO.Path.Combine(dataDirectory, "networks.toml"));
         _networkCredentials = new NetworkCredentialStore(System.IO.Path.Combine(dataDirectory, "network-secrets.json"));
+        _fishKeys = new FishKeyStore(System.IO.Path.Combine(dataDirectory, "fish-keys.json"));
         _sdccLocalCertificate = new SdccLocalCertificateStore(dataDirectory);
         _userDirectoryStore = new UserDirectoryStore(System.IO.Path.Combine(dataDirectory, "users"));
         _themeManager = new ThemeManager(System.IO.Path.Combine(dataDirectory, "themes"));
@@ -468,8 +470,19 @@ internal sealed partial class ClientApplication : IAsyncDisposable
     {
         try
         {
-            if (CommandLineParser.Parse(line) is not CommandInput command ||
-                !ServiceTargets.ContainsKey(command.Name))
+            if (CommandLineParser.Parse(line, static name => name == "fish"
+                    ? CommandArgumentMode.Text
+                    : CommandArgumentMode.Tokenized) is not CommandInput command)
+            {
+                return true;
+            }
+
+            if (command.Name == "fish")
+            {
+                return false;
+            }
+
+            if (!ServiceTargets.ContainsKey(command.Name))
             {
                 return true;
             }

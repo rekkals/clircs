@@ -41,6 +41,7 @@ internal sealed partial class ClientApplication
         Register("stop", [], "Stop reads and queued chat in the current window.", StopAsync);
         RegisterText("me", [], "Send an action to the active channel, query, or DCC chat.", MeAsync);
         RegisterText("describe", [], "Send an action to a nickname or channel.", DescribeAsync);
+        RegisterFishCommand();
         RegisterText("ame", [], "Send an action to every joined channel on this network.", AllChannelActionAsync);
         RegisterText("amsg", [], "Send a message to every joined channel on this network.", AllChannelMessageAsync);
         RegisterText("query", ["q"], "Open a private query window.", QueryAsync);
