@@ -80,7 +80,7 @@ internal sealed partial class ClientApplication : IAsyncDisposable
             ["bans"] = "/bans [profile|channel]",
             ["remban"] = "/remban <hostmask> <channel[,channel...]|*>",
             ["kickban"] = "/kickban <nick> [reason]",
-            ["tban"] = "/tban <nick|hostmask> <duration> [--reason <text>]",
+            ["tban"] = "/tban <nick|hostmask> <duration>",
             ["mmode"] = "/mmode <+mode|-mode> <nick> [nick...]",
             ["ufind"] = "/ufind [channel]",
             ["filterkick"] = "/filterkick <wildcard> [reason]",

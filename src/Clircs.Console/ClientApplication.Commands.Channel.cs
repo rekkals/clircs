@@ -429,11 +429,9 @@ internal sealed partial class ClientApplication
             return failure;
         }
 
-        if (input.Arguments.Count < 2 || !TryParseDuration(input.Arguments[1], out var duration) ||
-            input.Arguments.Count == 3 ||
-            (input.Arguments.Count > 2 && !input.Arguments[2].Equals("--reason", StringComparison.OrdinalIgnoreCase)))
+        if (input.Arguments.Count != 2 || !TryParseDuration(input.Arguments[1], out var duration))
         {
-            return CommandResult.Failure("Usage: /tban <nick|hostmask> <duration> [--reason <text>]");
+            return CommandResult.Failure("Usage: /tban <nick|hostmask> <duration>");
         }
 
         var target = input.Arguments[0];
@@ -457,14 +455,11 @@ internal sealed partial class ClientApplication
             return CommandResult.Failure("The target must be a current channel member or a nick!user@host mask.");
         }
 
-        var reason = input.Arguments.Count > 3 ? string.Join(' ', input.Arguments.Skip(3)) : null;
         await session!.SendAsync(
             "MODE", [channel.Name, "+b", mask],
             cancellationToken: cancellationToken,
             afterWrite: () => ScheduleTimedUnban(session, channel.Name, mask, duration));
-        return CommandResult.Success(
-            $"Timed ban {mask} set for {FormatDuration(duration)}." +
-            (string.IsNullOrWhiteSpace(reason) ? string.Empty : $" Reason: {reason}"));
+        return CommandResult.Success($"Timed ban {mask} set for {FormatDuration(duration)}.");
     }
 
     private void ScheduleTimedUnban(
