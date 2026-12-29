@@ -557,6 +557,16 @@ public sealed class IrcSessionProcessor
                         Fields(("event", "account.login"), ("account", account), ("numeric", "900"))));
                 }
                 break;
+            case "901" when message.Parameters.Count == 3 &&
+                ParsePrefix(message.Parameters[1]) is (_, not null, not null) &&
+                !string.IsNullOrWhiteSpace(Last(message)):
+                _state.SetAccountName(null);
+                events.Add(Status(
+                    SessionEventKind.Server,
+                    Last(message),
+                    now,
+                    Fields(("numeric", "901"))));
+                break;
             case "396":
                 if (message.Parameters.Count >= 2)
                 {
