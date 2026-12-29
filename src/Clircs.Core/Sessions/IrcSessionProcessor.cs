@@ -1371,6 +1371,13 @@ public sealed class IrcSessionProcessor
                     now,
                     Fields(("event", "greeting"))));
                 break;
+            case "704" or "705" or "706" when message.Parameters.Count == 3:
+                events.Add(Status(
+                    SessionEventKind.Server,
+                    Last(message),
+                    now,
+                    Fields(("numeric", message.Command))));
+                break;
             case "ERROR":
                 events.Add(Status(SessionEventKind.Error, Last(message), now));
                 break;
