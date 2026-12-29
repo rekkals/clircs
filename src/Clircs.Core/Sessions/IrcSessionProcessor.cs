@@ -118,9 +118,9 @@ public sealed class IrcSessionProcessor
         _operAttemptPending = false;
     }
 
-    public Guid BeginWhoisRequest(string nickname, bool includeIdle, bool automatic = false)
+    public Guid BeginWhoisRequest(string nickname, bool automatic = false)
     {
-        return _identityQueries.BeginWhois(nickname, includeIdle, automatic);
+        return _identityQueries.BeginWhois(nickname, automatic);
     }
 
     public void CancelWhoisRequest(Guid requestId)

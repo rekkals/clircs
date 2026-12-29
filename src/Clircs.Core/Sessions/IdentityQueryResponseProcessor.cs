@@ -69,10 +69,10 @@ internal sealed class IdentityQueryResponseProcessor
         }
     }
 
-    public Guid BeginWhois(string nickname, bool includeIdle, bool automatic)
+    public Guid BeginWhois(string nickname, bool automatic)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nickname);
-        var request = new WhoisRequest(Guid.NewGuid(), nickname, includeIdle, automatic);
+        var request = new WhoisRequest(Guid.NewGuid(), nickname, automatic);
         _whoisRequests.Add(request.Id, request);
         if (!_whoisRequestsByNick.TryGetValue(nickname, out var requests))
         {
@@ -172,10 +172,9 @@ internal sealed class IdentityQueryResponseProcessor
     {
         if (!message.Command.All(char.IsDigit) || message.Parameters.Count < 3) return false;
         var nick = message.Parameters[1];
-        var request = PeekWhoisRequest(nick);
-        if (request is null) return false;
+        if (PeekWhoisRequest(nick) is null) return false;
 
-        var result = GetOrCreateWhoisResult(nick, request);
+        var result = GetOrCreateWhoisResult(nick);
         result.AddExtra($"Info ({message.Command})",
             CleanWhoisText(string.Join(' ', message.Parameters.Skip(2))));
         return true;
@@ -385,11 +384,11 @@ internal sealed class IdentityQueryResponseProcessor
             MaximumWidths: maximumWidths);
     }
 
-    private WhoisResult GetOrCreateWhoisResult(string nick, WhoisRequest? request)
+    private WhoisResult GetOrCreateWhoisResult(string nick)
     {
         if (!_whoisResults.TryGetValue(nick, out var result))
         {
-            result = new WhoisResult(nick) { IncludeIdle = request?.IncludeIdle ?? false };
+            result = new WhoisResult(nick);
             _whoisResults.Add(nick, result);
         }
 
@@ -422,7 +421,7 @@ internal sealed class IdentityQueryResponseProcessor
             return null;
         }
 
-        var result = GetOrCreateWhoisResult(nick, request);
+        var result = GetOrCreateWhoisResult(nick);
 
         switch (message.Command)
         {
@@ -517,11 +516,8 @@ internal sealed class IdentityQueryResponseProcessor
         else
             Add("Server", result.Secure ? $"{serverText} [TLS]" : serverText);
         if (result.Away is not null) Add("Away", result.Away);
-        if (result.IncludeIdle)
-        {
-            Add("Idle", result.IdleSeconds is null ? null : FormatElapsed(result.IdleSeconds.Value));
-            Add("Sign-on", result.SignOn?.ToString("yyyy-MM-dd HH:mm:ss"));
-        }
+        Add("Idle", result.IdleSeconds is null ? null : FormatElapsed(result.IdleSeconds.Value));
+        Add("Sign-on", result.SignOn?.ToString("yyyy-MM-dd HH:mm:ss"));
         Add("Account", result.Account);
         if (result.Registered) Add("Registered", "yes");
         if (result.Bot) Add("Bot", "yes");
@@ -772,7 +768,7 @@ internal sealed class IdentityQueryResponseProcessor
         string Nick, string Status, string Privilege, string Channel,
         string UserHost, string Server, string RealName);
 
-    private sealed record WhoisRequest(Guid Id, string Nickname, bool IncludeIdle, bool Automatic);
+    private sealed record WhoisRequest(Guid Id, string Nickname, bool Automatic);
 
     private sealed class WhowasHistory
     {
@@ -799,7 +795,6 @@ internal sealed class IdentityQueryResponseProcessor
         public bool Registered { get; set; }
         public bool Bot { get; set; }
         public bool Secure { get; set; }
-        public bool IncludeIdle { get; set; }
         public string? ActualHost { get; set; }
         private readonly List<PresentationField> _extra = [];
 

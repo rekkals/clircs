@@ -152,7 +152,7 @@ internal static class SessionTests
     {
         var (_, processor) = CreateProcessor();
         processor.Process(IrcMessageParser.Parse(":server 005 me CASEMAPPING=ascii :supported"));
-        var requestId = processor.BeginWhoisRequest("[Alice]", includeIdle: false);
+        var requestId = processor.BeginWhoisRequest("[Alice]");
         processor.Process(IrcMessageParser.Parse(":server 005 me CASEMAPPING=rfc1459 :supported"));
         processor.Process(IrcMessageParser.Parse(":server 311 me {Alice} user host * :Alice Person"));
         var completed = processor.Process(IrcMessageParser.Parse(":server 318 me {Alice} :End of WHOIS"));
@@ -176,7 +176,7 @@ internal static class SessionTests
         Assert.Equal("ZNC", state.BouncerName!);
         Assert.True(state.UpstreamTls is null);
 
-        processor.BeginWhoisRequest("me", includeIdle: false, automatic: true);
+        processor.BeginWhoisRequest("me", automatic: true);
         Assert.Equal(0, processor.Process(
             IrcMessageParser.Parse(":irc.deft.com 311 me me user host * :Test User")).Count);
         Assert.Equal(0, processor.Process(
@@ -207,7 +207,7 @@ internal static class SessionTests
         Assert.False(state.ClientTransportTls);
         Assert.True(state.UpstreamTls is null);
 
-        processor.BeginWhoisRequest("me", includeIdle: false, automatic: true);
+        processor.BeginWhoisRequest("me", automatic: true);
 
         Assert.Equal(0, processor.Process(IrcMessageParser.Parse(
             ":irc.choopa.net 311 me me user host * :Test User")).Count);
@@ -663,7 +663,7 @@ internal static class SessionTests
         processor.Process(IrcMessageParser.Parse(
             ":ircnet.example 042 me 528TATD51 :your unique ID"));
 
-        processor.BeginWhoisRequest("me", includeIdle: false);
+        processor.BeginWhoisRequest("me");
         processor.Process(IrcMessageParser.Parse(
             ":ircnet.example 311 me me user host * :Test User"));
         processor.Process(IrcMessageParser.Parse(
@@ -679,7 +679,7 @@ internal static class SessionTests
         Assert.False(ircNet.Fields!.Any(field => field.Label == "Info"));
 
         var (_, other) = CreateProcessor();
-        other.BeginWhoisRequest("Alice", includeIdle: false);
+        other.BeginWhoisRequest("Alice");
         other.Process(IrcMessageParser.Parse(
             ":server 311 me Alice user host * :Alice Person"));
         other.Process(IrcMessageParser.Parse(
@@ -771,7 +771,7 @@ internal static class SessionTests
             state.GetOrCreateChannel("#clirc").ChannelList('R').Count);
 
         var (_, other) = CreateProcessor();
-        other.BeginWhoisRequest("Alice", includeIdle: false);
+        other.BeginWhoisRequest("Alice");
         other.Process(IrcMessageParser.Parse(
             ":server 344 me Alice :United States"));
         var country = other.Process(IrcMessageParser.Parse(
@@ -880,7 +880,7 @@ internal static class SessionTests
         foreach (var transcript in transcripts)
         {
             var (_, processor) = CreateProcessor();
-            processor.BeginWhoisRequest("Alice", includeIdle: false);
+            processor.BeginWhoisRequest("Alice");
             var events = new IrcTranscriptHarness().Replay(transcript)
                 .SelectMany(message => processor.Process(message))
                 .ToArray();
@@ -1871,7 +1871,7 @@ internal static class SessionTests
     private static void WhoisFieldsAreConcise()
     {
         var (_, processor) = CreateProcessor();
-        processor.BeginWhoisRequest("Alice", includeIdle: false);
+        processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user cloak.example * :Alice Person"));
         processor.Process(IrcMessageParser.Parse(":server 312 me Alice irc.example :Example server"));
         processor.Process(IrcMessageParser.Parse(":server 319 me Alice :@#zeta +#alpha"));
@@ -1883,7 +1883,9 @@ internal static class SessionTests
         processor.Process(IrcMessageParser.Parse(":server 313 me Alice :handles network abuse reports"));
         var ordinary = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
-        Assert.False(ordinary.Fields!.Any(field => field.Label is "Nick" or "Idle" or "Sign-on" or "Secure" or "Real host"));
+        Assert.False(ordinary.Fields!.Any(field => field.Label is "Nick" or "Secure" or "Real host"));
+        Assert.Equal("1m 30s", ordinary.Fields!.Single(field => field.Label == "Idle").Value);
+        Assert.True(ordinary.Fields!.Any(field => field.Label == "Sign-on"));
         Assert.Equal("@#zeta +#alpha #middle",
             ordinary.Fields!.Single(field => field.Label == "Channels").Value);
         Assert.True(ordinary.Fields!.Single(field => field.Label == "Server").Value.EndsWith("[TLS]", StringComparison.Ordinal));
@@ -1891,25 +1893,23 @@ internal static class SessionTests
             .Select(field => field.Value)
             .SequenceEqual(new[] { "Alice is an IRC Operator", "Alice handles network abuse reports" }));
 
-        processor.BeginWhoisRequest("Alice", includeIdle: true);
+        processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user cloak.example * :Alice Person"));
-        processor.Process(IrcMessageParser.Parse(":server 317 me Alice 90 1700000000 :seconds idle, signon time"));
         processor.Process(IrcMessageParser.Parse(":server 338 me Alice user@real.example 192.0.2.1 :Actual user@host, Actual IP"));
         processor.Process(IrcMessageParser.Parse(":server 671 me Alice :is using a secure connection"));
-        var idle = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
+        var withoutTimes = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
-        Assert.Equal("1m 30s", idle.Fields!.Single(field => field.Label == "Idle").Value);
-        Assert.True(idle.Fields!.Any(field => field.Label == "Sign-on"));
-        Assert.Equal("real.example [192.0.2.1]", idle.Fields!.Single(field => field.Label == "Real host").Value);
-        Assert.Equal("yes", idle.Fields!.Single(field => field.Label == "Secure").Value);
-        Assert.False(idle.Fields!.Any(field => field.Label == "Server"));
+        Assert.False(withoutTimes.Fields!.Any(field => field.Label is "Idle" or "Sign-on"));
+        Assert.Equal("real.example [192.0.2.1]", withoutTimes.Fields!.Single(field => field.Label == "Real host").Value);
+        Assert.Equal("yes", withoutTimes.Fields!.Single(field => field.Label == "Secure").Value);
+        Assert.False(withoutTimes.Fields!.Any(field => field.Label == "Server"));
     }
 
     private static void OverlappingWhoisRequestsRetainIdentity()
     {
         var (_, processor) = CreateProcessor();
-        var aliceRequest = processor.BeginWhoisRequest("Alice", includeIdle: false);
-        var bobRequest = processor.BeginWhoisRequest("Bob", includeIdle: false);
+        var aliceRequest = processor.BeginWhoisRequest("Alice");
+        var bobRequest = processor.BeginWhoisRequest("Bob");
 
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice alice host.example * :Alice Person"));
         var alice = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"));
@@ -1925,7 +1925,7 @@ internal static class SessionTests
     private static void UnknownWhoisNumericsAreLossless()
     {
         var (_, processor) = CreateProcessor();
-        processor.BeginWhoisRequest("Alice", includeIdle: false);
+        processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user host * :Alice Person"));
         processor.Process(IrcMessageParser.Parse(":server 799 me Alice account-name :has special status"));
         var completed = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"));
@@ -1949,7 +1949,7 @@ internal static class SessionTests
         processor.Process(rawServer);
         Assert.Equal(0, processor.Process(end).Count);
 
-        var requestId = processor.BeginWhoisRequest("Alice", includeIdle: false);
+        var requestId = processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 799 me Alice :Custom detail"));
         var info = IrcMessageParser.Parse(":server 320 me Alice :Recognized detail");
         for (var index = 0; index < 63; index++)
@@ -1986,7 +1986,7 @@ internal static class SessionTests
     private static void KnownNumericPrecedesWhoisExtension()
     {
         var (_, processor) = CreateProcessor();
-        processor.BeginWhoisRequest("Alice", includeIdle: false);
+        processor.BeginWhoisRequest("Alice");
 
         var channelError = processor.Process(
             IrcMessageParser.Parse(":server 443 me Alice #channel :is already on channel"));
@@ -2004,7 +2004,7 @@ internal static class SessionTests
         Assert.True(processor.TryBeginNamesRequest("#channel", out _));
         Assert.True(processor.TryBeginTopicRequest("#channel", out _));
         Assert.True(processor.TryBeginModeRequest("#channel", out _));
-        processor.BeginWhoisRequest("Alice", includeIdle: false);
+        processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice old old.example * :Old Identity"));
         processor.Process(IrcMessageParser.Parse(":server 321 me Channel :Users Name"));
         processor.Process(IrcMessageParser.Parse(":server 322 me #old 10 :Old channel"));
@@ -2013,7 +2013,7 @@ internal static class SessionTests
         Assert.True(processor.TryBeginNamesRequest("#channel", out _));
         Assert.True(processor.TryBeginTopicRequest("#channel", out _));
         Assert.True(processor.TryBeginModeRequest("#channel", out _));
-        processor.BeginWhoisRequest("Alice", includeIdle: false);
+        processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice new new.example * :New Identity"));
         var whois = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS")).Single();
         processor.Process(IrcMessageParser.Parse(":server 321 me Channel :Users Name"));
@@ -2028,7 +2028,7 @@ internal static class SessionTests
     private static void SolanumWhoisActualHostIsNormalized()
     {
         var (_, processor) = CreateProcessor();
-        processor.BeginWhoisRequest("slakker", includeIdle: false);
+        processor.BeginWhoisRequest("slakker");
         processor.Process(IrcMessageParser.Parse(
             ":server 311 me slakker ~slakker user/slakker * :slakker"));
         processor.Process(IrcMessageParser.Parse(
@@ -2045,7 +2045,7 @@ internal static class SessionTests
     private static void PlexusWhoisFieldsAreNormalized()
     {
         var (_, processor) = CreateProcessor();
-        processor.BeginWhoisRequest("slakker", includeIdle: false);
+        processor.BeginWhoisRequest("slakker");
         processor.Process(IrcMessageParser.Parse(
             ":server 311 me slakker ~slakker BC7D64BB:7B099910:94F236F:IP * :slakker"));
         processor.Process(IrcMessageParser.Parse(
@@ -2398,7 +2398,7 @@ internal static class SessionTests
     private static void FailedWhoisHasNoTrailingBox()
     {
         var (_, processor) = CreateProcessor();
-        processor.BeginWhoisRequest("Nobody", includeIdle: false);
+        processor.BeginWhoisRequest("Nobody");
 
         var failure = processor.Process(IrcMessageParser.Parse(":server 401 me Nobody :No such nick/channel"));
         var trailing = processor.Process(IrcMessageParser.Parse(":server 318 me Nobody :End of WHOIS"));
@@ -2606,7 +2606,7 @@ internal static class SessionTests
         var (_, otherProcessor) = CreateProcessor();
         Assert.Equal(1, otherProcessor.Process(away).Count);
 
-        processor.BeginWhoisRequest("Alice", includeIdle: false);
+        processor.BeginWhoisRequest("Alice");
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user host * :Alice Person"));
         processor.Process(away);
         var whois = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"));

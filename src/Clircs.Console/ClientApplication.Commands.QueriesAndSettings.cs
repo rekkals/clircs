@@ -1405,7 +1405,7 @@ internal sealed partial class ClientApplication
 
         var nickname = arguments[0];
         var wireArguments = includeIdle ? new[] { nickname, nickname } : new[] { nickname };
-        var requestId = session.BeginWhoisRequest(nickname, includeIdle);
+        var requestId = session.BeginWhoisRequest(nickname);
         TrackOutputRequest(session, "whois", requestId);
         try
         {

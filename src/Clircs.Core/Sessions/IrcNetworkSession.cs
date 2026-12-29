@@ -168,8 +168,8 @@ public sealed class IrcNetworkSession : IAsyncDisposable
 
     public void CancelWhoRequest(Guid requestId) => _processor.CancelWhoRequest(requestId);
 
-    public Guid BeginWhoisRequest(string nickname, bool includeIdle, bool automatic = false) =>
-        _processor.BeginWhoisRequest(nickname, includeIdle, automatic);
+    public Guid BeginWhoisRequest(string nickname, bool automatic = false) =>
+        _processor.BeginWhoisRequest(nickname, automatic);
 
     public void CancelWhoisRequest(Guid requestId) => _processor.CancelWhoisRequest(requestId);
 
@@ -1502,10 +1502,7 @@ public sealed class IrcNetworkSession : IAsyncDisposable
             }
         }
 
-        var requestId = BeginWhoisRequest(
-            CurrentNickname,
-            includeIdle: false,
-            automatic: true);
+        var requestId = BeginWhoisRequest(CurrentNickname, automatic: true);
 
         try
         {
