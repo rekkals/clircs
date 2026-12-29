@@ -1,5 +1,6 @@
 using Clircs.Protocol;
 using Clircs.State;
+using System.Net;
 
 namespace Clircs.Sessions;
 
@@ -454,6 +455,10 @@ internal sealed class IdentityQueryResponseProcessor
             case "320" when message.Parameters.Count >= 3:
                 result.AddExtra("Info", message.Parameters[^1]);
                 break;
+            case "338" when message.Parameters.Count >= 5 &&
+                IPAddress.TryParse(message.Parameters[3], out _):
+                result.ActualHost = NormalizeActualConnection([message.Parameters[2], message.Parameters[3]]);
+                break;
             case "338" when message.Parameters.Count >= 3:
                 result.ActualHost = NormalizeActualConnection([message.Parameters[2]]);
                 break;
@@ -521,7 +526,7 @@ internal sealed class IdentityQueryResponseProcessor
         if (result.Registered) Add("Registered", "yes");
         if (result.Bot) Add("Bot", "yes");
         if (result.ActualHost is not null && !result.ActualHost.Equals(result.Host, StringComparison.OrdinalIgnoreCase))
-            Add("Actual host", result.ActualHost);
+            Add("Real host", result.ActualHost);
         foreach (var extra in result.Extra) Add(extra.Label, extra.Value);
         var emptyResult = fields.Count == 0;
         var summary = result.ExtrasTruncated

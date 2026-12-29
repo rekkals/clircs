@@ -1877,13 +1877,13 @@ internal static class SessionTests
         processor.Process(IrcMessageParser.Parse(":server 319 me Alice :@#zeta +#alpha"));
         processor.Process(IrcMessageParser.Parse(":server 319 me Alice :#middle"));
         processor.Process(IrcMessageParser.Parse(":server 317 me Alice 90 1700000000 :seconds idle, signon time"));
-        processor.Process(IrcMessageParser.Parse(":server 338 me Alice cloak.example 192.0.2.1 :actually using host"));
+        processor.Process(IrcMessageParser.Parse(":server 338 me Alice cloak.example :actually using host"));
         processor.Process(IrcMessageParser.Parse(":server 671 me Alice :is using a secure connection"));
         processor.Process(IrcMessageParser.Parse(":server 313 me Alice :is an IRC Operator"));
         processor.Process(IrcMessageParser.Parse(":server 313 me Alice :handles network abuse reports"));
         var ordinary = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
-        Assert.False(ordinary.Fields!.Any(field => field.Label is "Nick" or "Idle" or "Sign-on" or "Secure" or "Actual host"));
+        Assert.False(ordinary.Fields!.Any(field => field.Label is "Nick" or "Idle" or "Sign-on" or "Secure" or "Real host"));
         Assert.Equal("@#zeta +#alpha #middle",
             ordinary.Fields!.Single(field => field.Label == "Channels").Value);
         Assert.True(ordinary.Fields!.Single(field => field.Label == "Server").Value.EndsWith("[TLS]", StringComparison.Ordinal));
@@ -1894,13 +1894,13 @@ internal static class SessionTests
         processor.BeginWhoisRequest("Alice", includeIdle: true);
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user cloak.example * :Alice Person"));
         processor.Process(IrcMessageParser.Parse(":server 317 me Alice 90 1700000000 :seconds idle, signon time"));
-        processor.Process(IrcMessageParser.Parse(":server 338 me Alice real.example 192.0.2.1 :actually using host"));
+        processor.Process(IrcMessageParser.Parse(":server 338 me Alice user@real.example 192.0.2.1 :Actual user@host, Actual IP"));
         processor.Process(IrcMessageParser.Parse(":server 671 me Alice :is using a secure connection"));
         var idle = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
         Assert.Equal("1m 30s", idle.Fields!.Single(field => field.Label == "Idle").Value);
         Assert.True(idle.Fields!.Any(field => field.Label == "Sign-on"));
-        Assert.Equal("real.example", idle.Fields!.Single(field => field.Label == "Actual host").Value);
+        Assert.Equal("real.example [192.0.2.1]", idle.Fields!.Single(field => field.Label == "Real host").Value);
         Assert.Equal("yes", idle.Fields!.Single(field => field.Label == "Secure").Value);
         Assert.False(idle.Fields!.Any(field => field.Label == "Server"));
     }
@@ -2038,7 +2038,7 @@ internal static class SessionTests
 
         Assert.Equal(
             "2603:8081:3000:48b3:3290:ea00:a628:d912",
-            presentation.Fields!.Single(field => field.Label == "Actual host").Value);
+            presentation.Fields!.Single(field => field.Label == "Real host").Value);
         Assert.False(presentation.Fields!.Any(field => field.Label == "Server info"));
     }
 
@@ -2057,7 +2057,7 @@ internal static class SessionTests
 
         Assert.Equal(
             "2603:8081:3000:48b3:fd59:d414:385c:3e70",
-            presentation.Fields!.Single(field => field.Label == "Actual host").Value);
+            presentation.Fields!.Single(field => field.Label == "Real host").Value);
         Assert.Equal("+Sirx", presentation.Fields!.Single(field => field.Label == "Modes").Value);
         Assert.False(presentation.Fields!.Any(field => field.Label is "Server info" or "Auth flags"));
     }
