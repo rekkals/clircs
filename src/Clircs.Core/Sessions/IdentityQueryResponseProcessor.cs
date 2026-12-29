@@ -435,7 +435,10 @@ internal sealed class IdentityQueryResponseProcessor
                 result.Server = message.Parameters[2];
                 result.ServerInfo = message.Parameters[3];
                 break;
-            case "319" when message.Parameters.Count >= 3: result.Channels = message.Parameters[2]; break;
+            case "319" when message.Parameters.Count >= 3 &&
+                !string.IsNullOrWhiteSpace(message.Parameters[2]):
+                result.ChannelChunks.Add(message.Parameters[2]);
+                break;
             case "301" when message.Parameters.Count >= 3: result.Away = message.Parameters[2]; break;
             case "313" when message.Parameters.Count >= 3 &&
                 !string.IsNullOrWhiteSpace(message.Parameters[2]):
@@ -500,7 +503,7 @@ internal sealed class IdentityQueryResponseProcessor
         var fields = new List<PresentationField>();
         Add("Address", result.User is null || result.Host is null ? null : $"{result.User}@{result.Host}");
         Add("Name", result.RealName);
-        Add("Channels", result.Channels);
+        Add("Channels", string.Join(' ', result.ChannelChunks));
         var serverText = result.Server is null
             ? null
             : result.ServerInfo is null ? result.Server : $"{result.Server} [{result.ServerInfo}]";
@@ -779,7 +782,7 @@ internal sealed class IdentityQueryResponseProcessor
         public string? User { get; set; }
         public string? Host { get; set; }
         public string? RealName { get; set; }
-        public string? Channels { get; set; }
+        public List<string> ChannelChunks { get; } = [];
         public string? Server { get; set; }
         public string? ServerInfo { get; set; }
         public string? Away { get; set; }

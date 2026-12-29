@@ -1874,6 +1874,8 @@ internal static class SessionTests
         processor.BeginWhoisRequest("Alice", includeIdle: false);
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user cloak.example * :Alice Person"));
         processor.Process(IrcMessageParser.Parse(":server 312 me Alice irc.example :Example server"));
+        processor.Process(IrcMessageParser.Parse(":server 319 me Alice :@#zeta +#alpha"));
+        processor.Process(IrcMessageParser.Parse(":server 319 me Alice :#middle"));
         processor.Process(IrcMessageParser.Parse(":server 317 me Alice 90 1700000000 :seconds idle, signon time"));
         processor.Process(IrcMessageParser.Parse(":server 338 me Alice cloak.example 192.0.2.1 :actually using host"));
         processor.Process(IrcMessageParser.Parse(":server 671 me Alice :is using a secure connection"));
@@ -1882,6 +1884,8 @@ internal static class SessionTests
         var ordinary = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
         Assert.False(ordinary.Fields!.Any(field => field.Label is "Nick" or "Idle" or "Sign-on" or "Secure" or "Actual host"));
+        Assert.Equal("@#zeta +#alpha #middle",
+            ordinary.Fields!.Single(field => field.Label == "Channels").Value);
         Assert.True(ordinary.Fields!.Single(field => field.Label == "Server").Value.EndsWith("[TLS]", StringComparison.Ordinal));
         Assert.True(ordinary.Fields!.Where(field => field.Label == "Staff")
             .Select(field => field.Value)
