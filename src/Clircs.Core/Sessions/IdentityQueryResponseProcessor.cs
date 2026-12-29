@@ -507,8 +507,10 @@ internal sealed class IdentityQueryResponseProcessor
         var serverText = result.Server is null
             ? null
             : result.ServerInfo is null ? result.Server : $"{result.Server} [{result.ServerInfo}]";
-        if (serverText is not null && result.Secure) serverText += " [TLS]";
-        Add("Server", serverText);
+        if (result.Secure && string.IsNullOrWhiteSpace(serverText))
+            Add("Secure", "yes");
+        else
+            Add("Server", result.Secure ? $"{serverText} [TLS]" : serverText);
         if (result.Away is not null) Add("Away", result.Away);
         if (result.IncludeIdle)
         {

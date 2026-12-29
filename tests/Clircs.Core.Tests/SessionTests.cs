@@ -1895,11 +1895,14 @@ internal static class SessionTests
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user cloak.example * :Alice Person"));
         processor.Process(IrcMessageParser.Parse(":server 317 me Alice 90 1700000000 :seconds idle, signon time"));
         processor.Process(IrcMessageParser.Parse(":server 338 me Alice real.example 192.0.2.1 :actually using host"));
+        processor.Process(IrcMessageParser.Parse(":server 671 me Alice :is using a secure connection"));
         var idle = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
         Assert.Equal("1m 30s", idle.Fields!.Single(field => field.Label == "Idle").Value);
         Assert.True(idle.Fields!.Any(field => field.Label == "Sign-on"));
         Assert.Equal("real.example", idle.Fields!.Single(field => field.Label == "Actual host").Value);
+        Assert.Equal("yes", idle.Fields!.Single(field => field.Label == "Secure").Value);
+        Assert.False(idle.Fields!.Any(field => field.Label == "Server"));
     }
 
     private static void OverlappingWhoisRequestsRetainIdentity()
