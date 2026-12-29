@@ -448,6 +448,9 @@ internal sealed class IdentityQueryResponseProcessor
             case "320" when _features.DaemonFamily == IrcDaemonFamily.IrcNet:
                 result.Secure = true;
                 break;
+            case "320" when message.Parameters.Count >= 3:
+                result.AddExtra("Info", message.Parameters[^1]);
+                break;
             case "338" when message.Parameters.Count >= 3:
                 result.ActualHost = NormalizeActualConnection([message.Parameters[2]]);
                 break;
@@ -474,7 +477,7 @@ internal sealed class IdentityQueryResponseProcessor
             case "651" when message.Parameters.Count >= 3:
                 result.AddExtra("Private channels", CleanWhoisText(message.Parameters[^1]));
                 break;
-            case "308" or "309" or "310" or "320" or "337" or "339" when message.Parameters.Count >= 3:
+            case "308" or "309" or "310" or "337" or "339" when message.Parameters.Count >= 3:
                 result.AddExtra("Info", CleanWhoisText(message.Parameters[^1]));
                 break;
             case "317" when message.Parameters.Count >= 4:

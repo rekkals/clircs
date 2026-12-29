@@ -685,14 +685,14 @@ internal static class SessionTests
         other.Process(IrcMessageParser.Parse(
             ":server 312 me Alice server.example :Example server"));
         other.Process(IrcMessageParser.Parse(
-            ":server 320 me Alice :is identified for this nick"));
+            ":server 320 me Alice :has a cloak"));
         var ordinary = other.Process(IrcMessageParser.Parse(
             ":server 318 me Alice :End of WHOIS")).Single().Presentation!;
 
         Assert.False(ordinary.Fields!.Single(field => field.Label == "Server").Value
             .EndsWith("[TLS]", StringComparison.Ordinal));
         Assert.Equal(
-            "identified for this nick",
+            "has a cloak",
             ordinary.Fields!.Single(field => field.Label == "Info").Value);
     }
 
