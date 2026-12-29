@@ -349,26 +349,39 @@ internal sealed class IdentityQueryResponseProcessor
 
     private static PresentationTable WhoTable(IReadOnlyList<WhoResultRow> rows, bool includeChannel)
     {
-        if (!includeChannel || rows.All(row => row.Channel == "*"))
+        includeChannel = includeChannel && rows.Any(row => row.Channel != "*");
+        var includeServer = rows.Any(row => row.Server != "*");
+
+        var columns = new List<string> { "Nick", "Status", "Address" };
+        var maximumWidths = new List<int> { 24, 12, PresentationTable.UnboundedWidth };
+        if (includeChannel)
         {
-            return new PresentationTable(
-                ["Nick", "Status", "Address", "Server", "Name"],
-                rows.Select(row => (IReadOnlyList<string>)new[]
-                {
-                    FormatWhoNick(row), FormatWhoStatus(row), row.UserHost, row.Server, row.RealName
-                }).ToArray(),
-                KeepAllColumns: true,
-                MaximumWidths: [24, 12, PresentationTable.UnboundedWidth, 28, PresentationTable.UnboundedWidth]);
+            columns.Add("Channel");
+            maximumWidths.Add(20);
         }
+        if (includeServer)
+        {
+            columns.Add("Server");
+            maximumWidths.Add(28);
+        }
+        columns.Add("Name");
+        maximumWidths.Add(PresentationTable.UnboundedWidth);
+
         return new PresentationTable(
-            ["Nick", "Status", "Address", "Channel", "Server", "Name"],
-            rows.Select(row => (IReadOnlyList<string>)new[]
+            columns,
+            rows.Select(row =>
             {
-                FormatWhoNick(row), FormatWhoStatus(row), row.UserHost,
-                row.Channel == "*" ? string.Empty : row.Channel, row.Server, row.RealName
+                var cells = new List<string>(columns.Count)
+                {
+                FormatWhoNick(row), FormatWhoStatus(row), row.UserHost
+                };
+                if (includeChannel) cells.Add(row.Channel == "*" ? string.Empty : row.Channel);
+                if (includeServer) cells.Add(row.Server);
+                cells.Add(row.RealName);
+                return (IReadOnlyList<string>)cells;
             }).ToArray(),
             KeepAllColumns: true,
-            MaximumWidths: [24, 12, PresentationTable.UnboundedWidth, 20, 28, PresentationTable.UnboundedWidth]);
+            MaximumWidths: maximumWidths);
     }
 
     private WhoisResult GetOrCreateWhoisResult(string nick, WhoisRequest? request)

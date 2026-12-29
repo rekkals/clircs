@@ -1767,10 +1767,11 @@ internal static class SessionTests
         Assert.Equal("Server", wildcard.Table!.Columns[3]);
 
         processor.BeginWhoRequest(["Al*"]);
-        processor.Process(IrcMessageParser.Parse(":server 352 me * user host server Alice H :0 Alice Person"));
+        processor.Process(IrcMessageParser.Parse(":server 352 me * user host * Alice H :0 Alice Person"));
         processor.Process(IrcMessageParser.Parse(":server 352 me #clirc user2 host2 server Alex H@ :0 Alex Person"));
         var mixed = processor.Process(IrcMessageParser.Parse(":server 315 me Al* :End of WHO"))[0].Presentation!;
         Assert.Equal("Channel", mixed.Table!.Columns[3]);
+        Assert.Equal("Server", mixed.Table.Columns[4]);
         Assert.Equal(string.Empty, mixed.Table.Rows[0][3]);
         Assert.Equal("#clirc", mixed.Table.Rows[1][3]);
 
