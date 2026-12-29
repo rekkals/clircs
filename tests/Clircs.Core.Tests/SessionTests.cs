@@ -2097,6 +2097,14 @@ internal static class SessionTests
         Assert.Equal("lithium.libera.chat",
             completed[0].Presentation!.Fields!.Single(field => field.Label == "Server").Value);
         Assert.False(completed[0].Text.Contains("369", StringComparison.Ordinal));
+
+        processor.Process(IrcMessageParser.Parse(":server 314 me crwx ~crwx first.example * :First entry"));
+        processor.Process(IrcMessageParser.Parse(":server 314 me crwx ~crwx second.example * :Second entry"));
+        var table = processor.Process(IrcMessageParser.Parse(":server 369 me crwx :End of WHOWAS"))
+            .Single().Presentation!.Table!;
+
+        Assert.True(table.Columns.SequenceEqual(new[] { "Nick", "Address", "Name" }));
+        Assert.Equal(2, table.Rows.Count);
     }
 
     private static void MissingWhowasIsFormatted()

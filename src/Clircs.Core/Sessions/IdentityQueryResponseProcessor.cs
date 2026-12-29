@@ -607,17 +607,36 @@ internal sealed class IdentityQueryResponseProcessor
         }
         else
         {
+            var includeServer = results.Any(result => !string.IsNullOrWhiteSpace(result.Server));
+            var includeSeen = results.Any(result => !string.IsNullOrWhiteSpace(result.Seen));
+            var columns = new List<string> { "Nick", "Address", "Name" };
+            var maximumWidths = new List<int> { 24, 40, 32 };
+
+            if (includeServer)
+            {
+                columns.Add("Server");
+                maximumWidths.Add(28);
+            }
+
+            if (includeSeen)
+            {
+                columns.Add("Seen");
+                maximumWidths.Add(28);
+            }
+
             presentation = new PresentationBlock(
                 "WHOWAS:",
                 Table: new PresentationTable(
-                    ["Nick", "Address", "Name", "Server", "Seen"],
-                    results.Select(result => (IReadOnlyList<string>)new[]
+                    columns,
+                    results.Select(result =>
                     {
-                        result.Nick, result.Address, result.RealName, result.Server ?? string.Empty,
-                        result.Seen ?? string.Empty
+                        var cells = new List<string>(columns.Count) { result.Nick, result.Address, result.RealName };
+                        if (includeServer) cells.Add(result.Server ?? string.Empty);
+                        if (includeSeen) cells.Add(result.Seen ?? string.Empty);
+                        return (IReadOnlyList<string>)cells;
                     }).ToArray(),
                     KeepAllColumns: true,
-                    MaximumWidths: [24, 40, 32, 28, 28]),
+                    MaximumWidths: maximumWidths),
                 Summary: partialSummary,
                 TitleHighlight: nick);
         }
