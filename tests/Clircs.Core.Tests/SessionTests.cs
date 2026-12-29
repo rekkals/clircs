@@ -1877,10 +1877,15 @@ internal static class SessionTests
         processor.Process(IrcMessageParser.Parse(":server 317 me Alice 90 1700000000 :seconds idle, signon time"));
         processor.Process(IrcMessageParser.Parse(":server 338 me Alice cloak.example 192.0.2.1 :actually using host"));
         processor.Process(IrcMessageParser.Parse(":server 671 me Alice :is using a secure connection"));
+        processor.Process(IrcMessageParser.Parse(":server 313 me Alice :is an IRC Operator"));
+        processor.Process(IrcMessageParser.Parse(":server 313 me Alice :handles network abuse reports"));
         var ordinary = processor.Process(IrcMessageParser.Parse(":server 318 me Alice :End of WHOIS"))[0].Presentation!;
 
         Assert.False(ordinary.Fields!.Any(field => field.Label is "Nick" or "Idle" or "Sign-on" or "Secure" or "Actual host"));
         Assert.True(ordinary.Fields!.Single(field => field.Label == "Server").Value.EndsWith("[TLS]", StringComparison.Ordinal));
+        Assert.True(ordinary.Fields!.Where(field => field.Label == "Staff")
+            .Select(field => field.Value)
+            .SequenceEqual(new[] { "Alice is an IRC Operator", "Alice handles network abuse reports" }));
 
         processor.BeginWhoisRequest("Alice", includeIdle: true);
         processor.Process(IrcMessageParser.Parse(":server 311 me Alice user cloak.example * :Alice Person"));

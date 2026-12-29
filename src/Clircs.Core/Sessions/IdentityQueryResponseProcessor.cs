@@ -437,7 +437,10 @@ internal sealed class IdentityQueryResponseProcessor
                 break;
             case "319" when message.Parameters.Count >= 3: result.Channels = message.Parameters[2]; break;
             case "301" when message.Parameters.Count >= 3: result.Away = message.Parameters[2]; break;
-            case "313" when message.Parameters.Count >= 3: result.Operator = message.Parameters[2]; break;
+            case "313" when message.Parameters.Count >= 3 &&
+                !string.IsNullOrWhiteSpace(message.Parameters[2]):
+                result.AddExtra("Staff", $"{message.Parameters[1]} {message.Parameters[2]}");
+                break;
             case "330" when message.Parameters.Count >= 3: result.Account = message.Parameters[2]; break;
             case "307": result.Registered = true; break;
             case "335": result.Bot = true; break;
@@ -506,7 +509,6 @@ internal sealed class IdentityQueryResponseProcessor
             Add("Idle", result.IdleSeconds is null ? null : FormatElapsed(result.IdleSeconds.Value));
             Add("Sign-on", result.SignOn?.ToString("yyyy-MM-dd HH:mm:ss"));
         }
-        Add("Operator", result.Operator);
         Add("Account", result.Account);
         if (result.Registered) Add("Registered", "yes");
         if (result.Bot) Add("Bot", "yes");
@@ -780,7 +782,6 @@ internal sealed class IdentityQueryResponseProcessor
         public string? Away { get; set; }
         public long? IdleSeconds { get; set; }
         public DateTimeOffset? SignOn { get; set; }
-        public string? Operator { get; set; }
         public string? Account { get; set; }
         public bool Registered { get; set; }
         public bool Bot { get; set; }
