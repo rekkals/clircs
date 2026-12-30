@@ -170,13 +170,19 @@ internal sealed partial class ClientApplication
             session.State.TryGetBuffer(sessionEvent.BufferId, out var buffer) &&
             buffer!.Kind == BufferKind.Query;
 
+        var ignoreText = sessionEvent.Kind is SessionEventKind.Message or SessionEventKind.Action ||
+            (sessionEvent.Kind == SessionEventKind.Notice && fields.GetValueOrDefault("event") is null)
+            ? fields.GetValueOrDefault("message")
+            : null;
+
         var manuallyIgnored = IsManualIgnoreCandidate(sessionEvent) &&
             IsManuallyIgnored(
                 session.State.Id,
                 actor,
                 fields.GetValueOrDefault("username"),
                 fields.GetValueOrDefault("host"),
-                session.State.CaseMapping);
+                session.State.CaseMapping,
+                ignoreText);
 
         var protectionIgnored = isPrivate &&
             _userAndChannelPolicy.IsPersonallyIgnored(
@@ -227,7 +233,8 @@ internal sealed partial class ClientApplication
         string nickname,
         string? username,
         string? host,
-        IrcCaseMapping mapping)
+        IrcCaseMapping mapping,
+        string? text)
     {
         if (_liveSessions.Runtime(sessionId) is not { } runtime)
             return false;
@@ -240,9 +247,9 @@ internal sealed partial class ClientApplication
                 () => _userDirectoryStore.Load(profile.Id));
 
         var temporaryEntries = runtime.GetTemporaryIgnores(DateTimeOffset.UtcNow);
-        return directory?.IsIgnored(nickname, username, host, mapping) == true ||
+        return directory?.IsIgnored(nickname, username, host, mapping, text) == true ||
             (temporaryEntries.Length > 0 && NetworkUserDirectory.MatchesIgnoreEntries(
-                temporaryEntries.Select(ignore => ignore.Entry), nickname, username, host, mapping));
+                temporaryEntries.Select(ignore => ignore.Entry), nickname, username, host, mapping, text));
     }
 
     private static string ProtectionIdentityKey(

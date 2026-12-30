@@ -37,6 +37,7 @@ internal static class UserDirectoryTests
         var policyBan = directory.AddPolicyBan("*!*@blocked.example", ["#[ops]"], "repeat abuse");
         directory.AddIgnore("Trouble", IrcCaseMapping.Rfc1459);
         directory.AddIgnore("*!*user@*.example.test", IrcCaseMapping.Rfc1459);
+        directory.AddIgnore("RelayBot", IrcCaseMapping.Rfc1459, @"^<[^>]+>\s");
         store.Save(directory);
 
         var loaded = store.Load(profileId);
@@ -54,9 +55,11 @@ internal static class UserDirectoryTests
         Assert.True(reloaded.GetChannelComment("#[ops]") is null);
         Assert.Equal(1, loaded.PolicyBans.Count);
         Assert.Equal(policyBan.Id, loaded.PolicyBans[0].Id);
-        Assert.Equal(2, loaded.IgnoreEntries.Count);
-        Assert.Equal("Trouble", loaded.IgnoreEntries[0]);
-        Assert.Equal("*!*user@*.example.test", loaded.IgnoreEntries[1]);
+        Assert.Equal(3, loaded.IgnoreEntries.Count);
+        Assert.Equal("Trouble", loaded.IgnoreEntries[0].Sender);
+        Assert.Equal("*!*user@*.example.test", loaded.IgnoreEntries[1].Sender);
+        Assert.True(loaded.IsIgnored("RelayBot", null, null, IrcCaseMapping.Rfc1459, "<alice> hey"));
+        Assert.False(loaded.IsIgnored("RelayBot", null, null, IrcCaseMapping.Rfc1459, "Connected"));
         Assert.Equal("repeat abuse", loaded.PolicyBans[0].Reason);
         reloaded.SetRememberedSdccCertificate(null);
         store.Save(loaded);
@@ -128,6 +131,19 @@ internal static class UserDirectoryTests
             "~user",
             "chat.example.test",
             IrcCaseMapping.Rfc1459));
+
+        const string pattern = @"^<[^>]+>\s";
+        var mapping = IrcCaseMapping.Rfc1459;
+        directory.AddIgnore("RelayBot", mapping, pattern);
+
+        Assert.True(directory.IsIgnored("relaybot", null, null, mapping, "<alice> hey"));
+        Assert.False(directory.IsIgnored("RelayBot", null, null, mapping, "Connected"));
+        Assert.False(directory.IsIgnored("Someone", null, null, mapping, "<alice> hey"));
+        Assert.False(directory.IsIgnored("RelayBot", null, null, mapping));
+        Assert.False(directory.RemoveIgnore("RelayBot", mapping));
+        Assert.False(directory.RemoveIgnore("RelayBot", mapping, @"^<[^>]+>\S"));
+        Assert.True(directory.RemoveIgnore("relaybot", mapping, pattern));
+        Assert.False(directory.IsIgnored("RelayBot", null, null, mapping, "<alice> hey"));
     }
 
     private static void RoleChangesParse()

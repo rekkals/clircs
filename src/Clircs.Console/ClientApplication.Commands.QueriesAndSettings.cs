@@ -410,7 +410,7 @@ internal sealed partial class ClientApplication
 
                 if (!TryParseOnOff(value, out var highlightNickname))
                 {
-                    return ValueTask.FromResult(CommandResult.Failure("Usage: /set highlight [on|off|regex [expression]]"));
+                    return ValueTask.FromResult(CommandResult.Failure("Usage: /set highlight [on|off|regex [pattern]]"));
                 }
 
                 _preferences.HighlightNickname = highlightNickname;

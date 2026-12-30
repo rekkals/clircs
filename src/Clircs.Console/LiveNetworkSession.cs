@@ -16,7 +16,7 @@ internal sealed class LiveNetworkSession(
     CancellationToken applicationToken)
 {
     private readonly object _temporaryIgnoreGate = new();
-    private readonly List<(string Entry, DateTimeOffset ExpiresAt, CancellationToken ConnectionToken)>
+    private readonly List<(IgnoreEntry Entry, DateTimeOffset ExpiresAt, CancellationToken ConnectionToken)>
         _temporaryIgnores = [];
     public IrcNetworkSession Session { get; } = session;
 
@@ -38,9 +38,9 @@ internal sealed class LiveNetworkSession(
 
     public JoinAttemptRegistry Joins { get; } = new(new IrcNameComparer(session.State.CaseMapping));
 
-    public bool TrySetTemporaryIgnore(string entry, TimeSpan duration)
+    public bool TrySetTemporaryIgnore(string entry, TimeSpan duration, string? pattern = null)
     {
-        entry = NetworkUserDirectory.ValidateIgnoreEntry(entry);
+        var proposed = new IgnoreEntry(entry, pattern);
         lock (_temporaryIgnoreGate)
         {
             if (Session.CaptureOnlineConnectionToken() is not { } connectionToken)
@@ -52,23 +52,23 @@ internal sealed class LiveNetworkSession(
             PruneTemporaryIgnoresUnsafe(now);
 
             var comparer = new IrcNameComparer(Session.State.CaseMapping);
-            _temporaryIgnores.RemoveAll(ignore => comparer.Equals(ignore.Entry, entry));
-            _temporaryIgnores.Add((entry, now + duration, connectionToken));
+            _temporaryIgnores.RemoveAll(ignore => ignore.Entry.HasKey(proposed.Sender, pattern, comparer));
+            _temporaryIgnores.Add((proposed, now + duration, connectionToken));
             return true;
         }
     }
 
-    public bool RemoveTemporaryIgnore(string entry)
+    public bool RemoveTemporaryIgnore(string entry, string? pattern = null)
     {
         lock (_temporaryIgnoreGate)
         {
             PruneTemporaryIgnoresUnsafe(DateTimeOffset.UtcNow);
             var comparer = new IrcNameComparer(Session.State.CaseMapping);
-            return _temporaryIgnores.RemoveAll(ignore => comparer.Equals(ignore.Entry, entry)) > 0;
+            return _temporaryIgnores.RemoveAll(ignore => ignore.Entry.HasKey(entry, pattern, comparer)) > 0;
         }
     }
 
-    public (string Entry, DateTimeOffset ExpiresAt)[] GetTemporaryIgnores(DateTimeOffset now)
+    public (IgnoreEntry Entry, DateTimeOffset ExpiresAt)[] GetTemporaryIgnores(DateTimeOffset now)
     {
         lock (_temporaryIgnoreGate)
         {

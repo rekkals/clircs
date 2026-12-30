@@ -1,10 +1,12 @@
 using Clircs.Commands;
 using Clircs.Networking;
-using Clircs.Protocol;
 using Clircs.Protection;
+using Clircs.Protocol;
 using Clircs.Sessions;
 using Clircs.State;
 using Clircs.Users;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Clircs.ConsoleClient;
 
@@ -364,24 +366,28 @@ internal sealed partial class ClientApplication
             var hasTemporaryEntries = temporaryEntries.Length > 0;
             var rows = entries
                 .Select(entry => hasTemporaryEntries
-                    ? (IReadOnlyList<string>)new[] { entry, "" }
-                    : new[] { entry })
+                    ? (IReadOnlyList<string>)new[] { FormatIgnoreEntry(entry.Sender, entry.Pattern), "" }
+                    : new[] { FormatIgnoreEntry(entry.Sender, entry.Pattern) })
                 .Concat(temporaryEntries.Select(ignore => (IReadOnlyList<string>)new[]
                 {
-                    ignore.Entry,
+                    FormatIgnoreEntry(ignore.Entry.Sender, ignore.Entry.Pattern),
                     FormatDuration(TimeSpan.FromSeconds(Math.Ceiling((ignore.ExpiresAt - now).TotalSeconds)))
                 }))
                 .ToArray();
 
             return ValueTask.FromResult(CommandResult.Success(new PresentationBlock(
                 "IGNORE:",
-                Table: new PresentationTable(hasTemporaryEntries ? ["Entry", "Remaining"] : ["Entry"], rows),
+                Table: new PresentationTable(
+                    hasTemporaryEntries ? ["Entry", "Remaining"] : ["Entry"],
+                    rows,
+                    MaximumWidths: [PresentationTable.UnboundedWidth]),
                 Summary: $"{rows.Length} ignore {(rows.Length == 1 ? "entry" : "entries")}",
                 TitleHighlight: scope)));
         }
 
         var usage = $"Usage: {HelpUsageOverrides["ignore"]}";
-        if (input.Arguments.Count > 2)
+        if (!TryReadIgnorePattern(input.Arguments, out var pattern, out var durationIndex) ||
+            input.Arguments.Count > durationIndex + 1)
         {
             return ValueTask.FromResult(CommandResult.Failure(usage));
         }
@@ -389,36 +395,43 @@ internal sealed partial class ClientApplication
         try
         {
             var entry = input.Arguments[0].Trim();
+            var label = FormatIgnoreEntry(entry, pattern);
             var mapping = session!.State.CaseMapping;
-            if (input.Arguments.Count == 2)
+            if (input.Arguments.Count > durationIndex)
             {
-                if (!TryParseDuration(input.Arguments[1], out var duration))
+                if (!TryParseDuration(input.Arguments[durationIndex], out var duration))
                 {
                     return ValueTask.FromResult(CommandResult.Failure(usage));
                 }
 
-                if (directory!.IgnoreEntries.Contains(entry, new IrcNameComparer(mapping)))
+                var comparer = new IrcNameComparer(mapping);
+                if (directory!.IgnoreEntries.Any(existing => existing.HasKey(entry, pattern, comparer)))
                 {
                     return ValueTask.FromResult(
-                        CommandResult.Failure($"Ignore entry '{entry}' already exists."));
+                        CommandResult.Failure($"Ignore entry '{label}' already exists."));
                 }
 
-                if (runtime?.TrySetTemporaryIgnore(entry, duration) != true)
+                if (runtime?.TrySetTemporaryIgnore(entry, duration, pattern) != true)
                 {
                     return ValueTask.FromResult(
                         CommandResult.Failure("Connect to an IRC server before adding a temporary ignore."));
                 }
 
                 return ValueTask.FromResult(CommandResult.Success(
-                    $"Ignoring '{entry}' for {FormatDuration(duration)} on {network}."));
+                    $"Ignoring '{label}' for {FormatDuration(duration)} on {network}."));
             }
 
-            directory!.AddIgnore(entry, mapping);
+            directory!.AddIgnore(entry, mapping, pattern);
             if (persistent) SaveUserDirectory(directory);
-            runtime?.RemoveTemporaryIgnore(entry);
+            runtime?.RemoveTemporaryIgnore(entry, pattern);
 
             return ValueTask.FromResult(
-                CommandResult.Success($"Added ignore entry '{entry}' for {scope}."));
+                CommandResult.Success($"Added ignore entry '{label}' for {scope}."));
+        }
+        catch (Exception exception) when (pattern is not null && exception is (RegexParseException or NotSupportedException))
+        {
+            return ValueTask.FromResult(CommandResult.Failure(
+                $"Cannot add ignore regex: {TerminalTextSanitizer.Sanitize(exception.Message)}"));
         }
         catch (OverflowException)
         {
@@ -444,10 +457,10 @@ internal sealed partial class ClientApplication
             return ValueTask.FromResult(failure);
         }
 
-        if (input.Arguments.Count != 1)
+        if (!TryReadIgnorePattern(input.Arguments, out var pattern, out var nextArgument) ||
+            input.Arguments.Count != nextArgument)
         {
-            return ValueTask.FromResult(
-                CommandResult.Failure("Usage: /unignore <nick|hostmask>"));
+            return ValueTask.FromResult(CommandResult.Failure($"Usage: {HelpUsageOverrides["unignore"]}"));
         }
 
         var network = ProfileFor(session!)?.DisplayName
@@ -459,19 +472,20 @@ internal sealed partial class ClientApplication
         try
         {
             var entry = input.Arguments[0].Trim();
-            var removedRegular = directory!.RemoveIgnore(entry, session!.State.CaseMapping);
+            var label = FormatIgnoreEntry(entry, pattern);
+            var removedRegular = directory!.RemoveIgnore(entry, session!.State.CaseMapping, pattern);
             if (removedRegular && persistent) SaveUserDirectory(directory);
 
-            var removedTemporary = _liveSessions.Runtime(session!)?.RemoveTemporaryIgnore(entry) == true;
+            var removedTemporary = _liveSessions.Runtime(session!)?.RemoveTemporaryIgnore(entry, pattern) == true;
             if (!removedRegular && !removedTemporary)
             {
                 return ValueTask.FromResult(
-                    CommandResult.Failure($"No ignore entry '{entry}' exists for {scope}."));
+                    CommandResult.Failure($"No ignore entry '{label}' exists for {scope}."));
             }
 
             var removalScope = removedRegular ? scope : network;
             return ValueTask.FromResult(
-                CommandResult.Success($"Removed ignore entry '{entry}' from {removalScope}."));
+                CommandResult.Success($"Removed ignore entry '{label}' from {removalScope}."));
         }
         catch (Exception exception) when (
             exception is ArgumentException
@@ -481,6 +495,45 @@ internal sealed partial class ClientApplication
         {
             return ValueTask.FromResult(CommandResult.Failure(exception.Message));
         }
+    }
+
+    private static bool TryReadIgnorePattern(
+        IReadOnlyList<string> arguments, out string? pattern, out int nextArgument)
+    {
+        pattern = null;
+        nextArgument = 1;
+        if (arguments.Count == 0 || arguments[0].Equals("--regex", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (arguments.Count < 2 || !arguments[1].Equals("--regex", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (arguments.Count < 3 || arguments[2].Length == 0) return false;
+
+        pattern = arguments[2];
+        nextArgument = 3;
+        return true;
+    }
+
+    private static string FormatIgnoreEntry(string sender, string? pattern)
+    {
+        if (pattern is null) return sender;
+
+        var text = TerminalTextSanitizer.Sanitize(pattern);
+        var escaped = new StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (character == '"' ||
+                (character == '\\' && (index + 1 == text.Length || text[index + 1] is '\\' or '"')))
+            {
+                escaped.Append('\\');
+            }
+
+            escaped.Append(character);
+        }
+
+        return $"{sender} --regex \"{escaped}\"";
     }
 
     private ValueTask<CommandResult> ChannelProtectionAsync(

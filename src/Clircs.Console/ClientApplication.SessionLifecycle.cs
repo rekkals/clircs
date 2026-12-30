@@ -35,7 +35,8 @@ internal sealed partial class ClientApplication
             options,
             new TcpIrcTransportFactory(sessionCertificatePolicy),
             () => _quotes.Next(220),
-            IsManuallyIgnored,
+            ignoreMatcher: (sessionId, nickname, username, host, mapping) =>
+                IsManuallyIgnored(sessionId, nickname, username, host, mapping, text: null),
             redactNickServEcho: ServiceCommandPrivacy.RedactNickServEcho,
             prepareOutgoingChat: PrepareFishChat,
             decryptIncomingChat: DecryptFishChat);

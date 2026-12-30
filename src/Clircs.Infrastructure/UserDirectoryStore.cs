@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Clircs.Identity;
 using Clircs.Users;
 
@@ -46,6 +47,14 @@ public sealed class UserDirectoryStore
                 throw new InvalidDataException("User directory network profile ID does not match its filename.");
             }
 
+            var regexEntries = (envelope.RegexIgnoreEntries ?? []).Select(entry =>
+            {
+                if (entry is null || string.IsNullOrEmpty(entry.Pattern))
+                    throw new JsonException("A saved regex ignore must have a pattern.");
+
+                return new IgnoreEntry(entry.Sender, entry.Pattern);
+            });
+
             return new NetworkUserDirectory(profileId, envelope.Users.Select(user => new UserRecord(
                 new UserRecordId(user.Id),
                 user.Handle,
@@ -63,9 +72,9 @@ public sealed class UserDirectoryStore
                     ban.Channels,
                     ban.Reason,
                     ban.CreatedAt)),
-                envelope.IgnoreEntries);
+                envelope.IgnoreEntries.Select(sender => new IgnoreEntry(sender)).Concat(regexEntries));
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or RegexParseException or NotSupportedException)
         {
             throw new InvalidDataException($"User directory '{path}' is invalid and was left untouched: {exception.Message}", exception);
         }
@@ -75,6 +84,11 @@ public sealed class UserDirectoryStore
     {
         ArgumentNullException.ThrowIfNull(directory);
         var path = PathFor(directory.NetworkProfileId);
+        var ignoreEntries = directory.IgnoreEntries;
+        var regexEntries = ignoreEntries
+            .Where(entry => entry.Pattern is not null)
+            .Select(entry => new StoredRegexIgnore(entry.Sender, entry.Pattern!))
+            .ToArray();
         var envelope = new UserDirectoryEnvelope
         {
             SchemaVersion = CurrentSchemaVersion,
@@ -100,7 +114,11 @@ public sealed class UserDirectoryStore
                 Reason = ban.Reason,
                 CreatedAt = ban.CreatedAt
             }).ToArray(),
-            IgnoreEntries = directory.IgnoreEntries.ToArray()
+            IgnoreEntries = ignoreEntries
+                .Where(entry => entry.Pattern is null)
+                .Select(entry => entry.Sender)
+                .ToArray(),
+            RegexIgnoreEntries = regexEntries.Length == 0 ? null : regexEntries
         };
         _files.WriteText(path, JsonSerializer.Serialize(envelope, _jsonOptions));
     }
@@ -118,7 +136,12 @@ public sealed class UserDirectoryStore
         public StoredPolicyBan[] PolicyBans { get; set; } = [];
 
         public string[] IgnoreEntries { get; set; } = [];
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public StoredRegexIgnore[]? RegexIgnoreEntries { get; set; }
     }
+
+    private sealed record StoredRegexIgnore(string Sender, string Pattern);
 
     private sealed class StoredUser
     {

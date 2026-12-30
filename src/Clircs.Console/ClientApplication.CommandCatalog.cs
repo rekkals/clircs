@@ -305,11 +305,13 @@ internal sealed partial class ClientApplication
         "ignore" =>
         [
             new("Duration", "Add a temporary ignore. Use s, m, h, or d (1s to 30d)."),
-            new("Wildcards", "Hostmask entries support * and ?.")
+            new("Wildcards", "Hostmask entries support * and ?."),
+            new("Regex", "Match message text from the specified sender. Quote patterns with spaces."),
+            new("Example", "/ignore RelayBot --regex \"^<[^>]+>\\s\" 30m")
         ],
         "unignore" =>
         [
-            new("Matching", "Match the stored entry exactly, including wildcard characters.")
+            new("Matching", "Use the stored nick or hostmask and, for a regex ignore, the exact pattern.")
         ],
         "dcc" =>
         [
@@ -913,7 +915,7 @@ internal sealed partial class ClientApplication
             "clonedetect" => ("[on|off]", "on", "Detects channel users sharing the same host.", string.Empty),
             "datechange" => ("[on|off]", "on", "Shows date changes in window output.", string.Empty),
             "startup" => ("[on|off]", "on", "Shows the startup presentation at launch and on new connections.", string.Empty),
-            "highlight" => ("[on|off|regex [expression]]", "on", "Highlight nickname mentions or matches to a regular expression.", string.Empty),
+            "highlight" => ("[on|off|regex [pattern]]", "on", "Highlight nickname mentions or matches to a regular expression.", string.Empty),
             "awaylog" => ("[on|off]", "off", "Records incoming private messages and actions while you are away.", string.Empty),
             "status.lagmeter" => ("[on|off]", "on", "Shows connection response time in the status bar.", string.Empty),
             "status.tls" => ("[on|off]", "on", "Shows TLS indicators for server and bouncer connections.", string.Empty),

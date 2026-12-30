@@ -9,26 +9,26 @@ public sealed class NetworkUserDirectory
 {
     private readonly List<UserRecord> _users;
     private readonly List<PolicyBan> _policyBans;
-    private readonly List<string> _ignoreEntries;
+    private readonly List<IgnoreEntry> _ignoreEntries;
     private readonly object _gate = new();
 
     public NetworkUserDirectory(
         NetworkProfileId networkProfileId,
         IEnumerable<UserRecord>? users = null,
         IEnumerable<PolicyBan>? policyBans = null,
-        IEnumerable<string>? ignoreEntries = null)
+        IEnumerable<IgnoreEntry>? ignoreEntries = null)
     {
         NetworkProfileId = networkProfileId;
         _users = (users ?? []).ToList();
         _policyBans = (policyBans ?? []).ToList();
-        _ignoreEntries = (ignoreEntries ?? [])
-            .Select(ValidateIgnoreEntry)
-            .ToList();
+        _ignoreEntries = (ignoreEntries ?? []).ToList();
+
         if (_users.Select(user => user.Handle).Distinct(StringComparer.OrdinalIgnoreCase).Count() != _users.Count)
         {
             throw new InvalidDataException("User handles must be unique within a network profile.");
         }
-        if (_ignoreEntries.Distinct(StringComparer.OrdinalIgnoreCase).Count() != _ignoreEntries.Count)
+        if (_ignoreEntries.GroupBy(entry => entry.Sender, StringComparer.OrdinalIgnoreCase)
+            .Any(group => group.Select(entry => entry.Pattern).Distinct(StringComparer.Ordinal).Count() != group.Count()))
         {
             throw new InvalidDataException("Ignore entries must be unique within a network profile.");
         }
@@ -58,7 +58,7 @@ public sealed class NetworkUserDirectory
         }
     }
 
-    public IReadOnlyList<string> IgnoreEntries
+    public IReadOnlyList<IgnoreEntry> IgnoreEntries
     {
         get
         {
@@ -144,31 +144,30 @@ public sealed class NetworkUserDirectory
         }
     }
 
-    public void AddIgnore(string entry, IrcCaseMapping mapping)
+    public void AddIgnore(string entry, IrcCaseMapping mapping, string? pattern = null)
     {
-        entry = ValidateIgnoreEntry(entry);
-        var folded = IrcCaseFold.Fold(entry, mapping);
+        var proposed = new IgnoreEntry(entry, pattern);
+        var comparer = new IrcNameComparer(mapping);
 
         lock (_gate)
         {
-            if (_ignoreEntries.Any(existing => IrcCaseFold.Fold(existing, mapping) == folded))
+            if (_ignoreEntries.Any(existing => existing.HasKey(proposed.Sender, pattern, comparer)))
             {
                 throw new InvalidOperationException($"Ignore entry '{entry}' already exists.");
             }
 
-            _ignoreEntries.Add(entry);
+            _ignoreEntries.Add(proposed);
         }
     }
 
-    public bool RemoveIgnore(string entry, IrcCaseMapping mapping)
+    public bool RemoveIgnore(string entry, IrcCaseMapping mapping, string? pattern = null)
     {
         entry = ValidateIgnoreEntry(entry);
-        var folded = IrcCaseFold.Fold(entry, mapping);
+        var comparer = new IrcNameComparer(mapping);
 
         lock (_gate)
         {
-            var index = _ignoreEntries.FindIndex(
-                existing => IrcCaseFold.Fold(existing, mapping) == folded);
+            var index = _ignoreEntries.FindIndex(existing => existing.HasKey(entry, pattern, comparer));
 
             if (index < 0)
             {
@@ -184,15 +183,17 @@ public sealed class NetworkUserDirectory
         string nickname,
         string? username,
         string? host,
-        IrcCaseMapping mapping) =>
-        MatchesIgnoreEntries(IgnoreEntries, nickname, username, host, mapping);
+        IrcCaseMapping mapping,
+        string? text = null) =>
+        MatchesIgnoreEntries(IgnoreEntries, nickname, username, host, mapping, text);
 
     public static bool MatchesIgnoreEntries(
-        IEnumerable<string> entries,
+        IEnumerable<IgnoreEntry> entries,
         string nickname,
         string? username,
         string? host,
-        IrcCaseMapping mapping)
+        IrcCaseMapping mapping,
+        string? text = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nickname);
 
@@ -203,17 +204,11 @@ public sealed class NetworkUserDirectory
 
         foreach (var entry in entries)
         {
-            if (!entry.Contains('!'))
-            {
-                if (comparer.Equals(entry, nickname))
-                {
-                    return true;
-                }
+            var senderMatches = entry.Sender.Contains('!')
+                ? fullAddress is not null && WildcardMatches(entry.Sender, fullAddress, mapping)
+                : comparer.Equals(entry.Sender, nickname);
 
-                continue;
-            }
-
-            if (fullAddress is not null && WildcardMatches(entry, fullAddress, mapping))
+            if (senderMatches && entry.MatchesText(text))
             {
                 return true;
             }
