@@ -988,7 +988,7 @@ internal sealed partial class ClientApplication
         StartSessionWork(
             session,
             "channel user policies",
-            () => ApplyUserPoliciesAsync(session, channel, members));
+            () => ApplyUserPoliciesAsync(session, channel, members, checkExistingMembersForBans: true));
         var reportClones = _preferences.CloneDetection &&
             _channelSynchronization.TryReportCloneSummary(key);
         if (reportClones) PublishCloneSummary(session, channel);
@@ -1124,7 +1124,7 @@ internal sealed partial class ClientApplication
         if (channel.NamesSynchronized)
         {
             var nickname = member.Nickname;
-            var joinedMask = member.FullMask;
+            var joinedMask = channel.WhoSynchronized ? member.FullMask : null;
             StartSessionWork(
                 session,
                 "joined-user policies",
@@ -1184,7 +1184,8 @@ internal sealed partial class ClientApplication
         IrcNetworkSession session,
         ChannelState channel,
         IEnumerable<(string Nickname, ChannelMemberState Member)> members,
-        string? joinedMask = null)
+        string? joinedMask = null,
+        bool checkExistingMembersForBans = false)
     {
         var policyGate = UserPolicyGate(session, channel.Name);
         var entered = false;
@@ -1208,20 +1209,10 @@ internal sealed partial class ClientApplication
                 () => _userDirectoryStore.Load(profile.Id));
 
             var mapping = session.State.CaseMapping;
-            var joinBan = joinedMask is null
-                ? null
-                : directory.PolicyBans.FirstOrDefault(ban =>
-                    PolicyAppliesToChannel(ban, channel.Name, mapping) &&
-                    NetworkUserDirectory.WildcardMatches(ban.Mask, joinedMask, mapping));
-
-            if (joinBan is { } matchedBan &&
-                !channel.Bans.Contains(matchedBan.Mask, StringComparer.OrdinalIgnoreCase) &&
-                !await session.SendAutomationIfAsync(
-                    "MODE", [channel.Name, "+b", matchedBan.Mask],
-                    () => CanEnforcePolicyBan(session, channel, directory, matchedBan), sessionToken))
-            {
-                joinBan = null;
-            }
+            var policyBans = directory.PolicyBans
+                .Where(ban => PolicyAppliesToChannel(ban, channel.Name, mapping))
+                .ToArray();
+            var sentBanMasks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             var comparer = new IrcNameComparer(session.State.CaseMapping);
             var targets = new Dictionary<string, (ChannelMemberState Member, string Mask)>(comparer);
@@ -1239,11 +1230,31 @@ internal sealed partial class ClientApplication
                     continue;
                 }
 
-                if (joinBan is not null && mask == joinedMask)
+                if ((checkExistingMembersForBans || mask == joinedMask) &&
+                    policyBans.FirstOrDefault(ban =>
+                        NetworkUserDirectory.WildcardMatches(ban.Mask, mask, mapping)) is { } matchedBan)
                 {
-                    await SendPolicyBanKickAsync(
-                        session, channel, directory, joinBan, (nickname, member, mask), sessionToken);
-                    continue;
+                    var banReady = sentBanMasks.Contains(matchedBan.Mask) ||
+                        channel.Bans.Contains(matchedBan.Mask, StringComparer.OrdinalIgnoreCase);
+
+                    if (!banReady && await session.SendAutomationIfAsync(
+                            "MODE", [channel.Name, "+b", matchedBan.Mask],
+                            () => CanEnforcePolicyBan(session, channel, directory, matchedBan) &&
+                                channel.TryGetMember(nickname, out var currentTarget) &&
+                                ReferenceEquals(member, currentTarget) &&
+                                member.FullMask == mask,
+                            sessionToken))
+                    {
+                        sentBanMasks.Add(matchedBan.Mask);
+                        banReady = true;
+                    }
+
+                    if (banReady)
+                    {
+                        await SendPolicyBanKickAsync(
+                            session, channel, directory, matchedBan, (nickname, member, mask), sessionToken);
+                        continue;
+                    }
                 }
 
                 var match = directory.Match(mask, session.State.CaseMapping);
