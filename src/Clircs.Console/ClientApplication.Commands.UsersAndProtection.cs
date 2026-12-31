@@ -1151,6 +1151,11 @@ internal sealed partial class ClientApplication
             ? target
             : null;
 
+        if (target is null)
+        {
+            channel = ActiveChannel();
+        }
+
         if (channel is not null &&
             (channel.Length < 2 || channel.IndexOfAny([' ', ',', '\a', '\r', '\n', '\0']) >= 0))
         {
