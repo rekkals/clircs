@@ -1208,28 +1208,19 @@ internal sealed partial class ClientApplication
                 () => _userDirectoryStore.Load(profile.Id));
 
             var mapping = session.State.CaseMapping;
-            var policyBans = directory.PolicyBans
-                .Where(ban => PolicyAppliesToChannel(ban, channel.Name, mapping))
-                .ToArray();
             var joinBan = joinedMask is null
                 ? null
-                : policyBans.FirstOrDefault(ban =>
+                : directory.PolicyBans.FirstOrDefault(ban =>
+                    PolicyAppliesToChannel(ban, channel.Name, mapping) &&
                     NetworkUserDirectory.WildcardMatches(ban.Mask, joinedMask, mapping));
 
-            foreach (var ban in policyBans)
+            if (joinBan is { } matchedBan &&
+                !channel.Bans.Contains(matchedBan.Mask, StringComparer.OrdinalIgnoreCase) &&
+                !await session.SendAutomationIfAsync(
+                    "MODE", [channel.Name, "+b", matchedBan.Mask],
+                    () => CanEnforcePolicyBan(session, channel, directory, matchedBan), sessionToken))
             {
-                if (channel.Bans.Contains(ban.Mask, StringComparer.OrdinalIgnoreCase)) continue;
-
-                var isJoinBan = ban.Id == joinBan?.Id;
-                if (!isJoinBan && !ReserveUserPolicyAction(session, channel.Name, "+b", ban.Mask)) continue;
-
-                if (!await session.SendAutomationIfAsync(
-                        "MODE", [channel.Name, "+b", ban.Mask],
-                        () => CanEnforcePolicyBan(session, channel, directory, ban), sessionToken) &&
-                    isJoinBan)
-                {
-                    joinBan = null;
-                }
+                joinBan = null;
             }
 
             var comparer = new IrcNameComparer(session.State.CaseMapping);
