@@ -36,7 +36,7 @@ internal sealed class OutputRoutingCoordinator
     private readonly object _gate = new();
     private readonly Dictionary<string, OutputDestination> _destinations =
         new(DefaultDestinations, StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(NetworkSessionId SessionId, string Family), BufferId> _familyRoutes = [];
+    private readonly Dictionary<(NetworkSessionId SessionId, string Family), BufferId?> _familyRoutes = [];
     private readonly Dictionary<(NetworkSessionId SessionId, Guid RequestId), BufferId> _requestRoutes = [];
     private readonly Dictionary<(NetworkSessionId SessionId, Guid RequestId), BufferId> _followUpRoutes = [];
 
@@ -78,7 +78,7 @@ internal sealed class OutputRoutingCoordinator
         lock (_gate) _familyRoutes[(sessionId, family)] = destination;
     }
 
-    public bool TrySetExclusiveFamily(NetworkSessionId sessionId, string family, BufferId destination)
+    public bool TrySetExclusiveFamily(NetworkSessionId sessionId, string family, BufferId? destination)
     {
         lock (_gate) return _familyRoutes.TryAdd((sessionId, family), destination);
     }
@@ -124,11 +124,15 @@ internal sealed class OutputRoutingCoordinator
         }
     }
 
-    public bool TryResolve(SessionEvent sessionEvent, out BufferId destination)
+    public bool TryResolve(SessionEvent sessionEvent, out BufferId destination) =>
+        TryResolve(sessionEvent, out destination, out var deferredWindow) && !deferredWindow;
+
+    public bool TryResolve(SessionEvent sessionEvent, out BufferId destination, out bool deferredWindow)
     {
         lock (_gate)
         {
             destination = default;
+            deferredWindow = false;
             if (sessionEvent.Fields is null) return false;
 
             if (sessionEvent.Fields.TryGetValue("outputRequestId", out var requestText) &&
@@ -154,9 +158,11 @@ internal sealed class OutputRoutingCoordinator
 
             if (!sessionEvent.Fields.TryGetValue("outputFamily", out var family) ||
                 string.IsNullOrWhiteSpace(family) ||
-                !_familyRoutes.TryGetValue((sessionEvent.NetworkSessionId, family), out destination)) return false;
+                !_familyRoutes.TryGetValue((sessionEvent.NetworkSessionId, family), out var familyDestination)) return false;
 
             if (IsComplete(sessionEvent)) _familyRoutes.Remove((sessionEvent.NetworkSessionId, family));
+            destination = familyDestination.GetValueOrDefault();
+            deferredWindow = familyDestination is null;
             return true;
         }
     }

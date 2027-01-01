@@ -721,15 +721,16 @@ internal sealed partial class ClientApplication
     private bool TryTrackExclusiveOutputRequest(IrcNetworkSession session, string family)
     {
         var configured = _outputRouting.DestinationFor(family);
-        var destination = configured switch
+        BufferId? destination = configured switch
         {
             OutputDestination.Status => session.State.StatusBuffer.Id,
+            OutputDestination.Dedicated when family == "list" => null,
             OutputDestination.Dedicated => session.State.GetOrCreateBuffer(BufferKind.Results, $"={family}").Id,
             _ when _windowStates.ActiveBufferFor(session.State.Id) is { } active => active,
             _ => session.State.StatusBuffer.Id
         };
         if (!_outputRouting.TrySetExclusiveFamily(session.State.Id, family, destination)) return false;
-        AssignBufferNumberUnsafe(destination);
+        if (destination is { } bufferId) AssignBufferNumberUnsafe(bufferId);
         return true;
     }
 
@@ -777,7 +778,8 @@ internal sealed partial class ClientApplication
             return null;
         }
 
-        if (!_outputRouting.TryResolve(sessionEvent, out var destination))
+        var hasRoute = _outputRouting.TryResolve(sessionEvent, out var destination, out var deferredWindow);
+        if (!hasRoute || deferredWindow)
         {
             if (family.Equals("who", StringComparison.OrdinalIgnoreCase) &&
                 sessionEvent.Fields.TryGetValue("outputTarget", out var target) &&
@@ -793,7 +795,11 @@ internal sealed partial class ClientApplication
             }
             if (sessionEvent.Fields.GetValueOrDefault("routeConfigured") != "true") return sessionEvent;
             var routeSession = _liveSessions.Find(sessionEvent.NetworkSessionId);
-            var configured = _outputRouting.DestinationFor(family);
+            var configured = deferredWindow
+                ? OutputDestination.Dedicated
+                : _outputRouting.DestinationFor(family);
+            var canOpenDedicatedWindow = family != "list" ||
+                sessionEvent.Presentation?.Table is { Rows.Count: > 0 };
             var dedicatedFamily = family.Equals("wallops", StringComparison.OrdinalIgnoreCase)
                 ? sessionEvent.Fields.GetValueOrDefault("wallopsType") ?? family
                 : family;
@@ -801,7 +807,7 @@ internal sealed partial class ClientApplication
             {
                 OutputDestination.Active when routeSession is not null &&
                     _windowStates.ActiveBufferFor(routeSession.State.Id) is { } active => active,
-                OutputDestination.Dedicated => routeSession?.State
+                OutputDestination.Dedicated when canOpenDedicatedWindow => routeSession?.State
                     .GetOrCreateBuffer(BufferKind.Results, $"={dedicatedFamily}").Id ?? sessionEvent.BufferId,
                 _ => routeSession?.State.StatusBuffer.Id ?? sessionEvent.BufferId
             };

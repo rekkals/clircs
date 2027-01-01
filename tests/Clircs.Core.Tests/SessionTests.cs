@@ -2408,11 +2408,11 @@ internal static class SessionTests
         var (_, processor) = CreateProcessor();
         processor.BeginWhoisRequest("Nobody");
 
-        var failure = processor.Process(IrcMessageParser.Parse(":server 401 me Nobody :No such nick/channel"));
+        var failure = processor.Process(IrcMessageParser.Parse(":server 401 me Nobody :No such nick"));
         var trailing = processor.Process(IrcMessageParser.Parse(":server 318 me Nobody :End of WHOIS"));
 
         Assert.Equal(1, failure.Count);
-        Assert.Equal("No such nickname: Nobody", failure[0].Text);
+        Assert.Equal("No such nick: Nobody", failure[0].Text);
         Assert.Equal("whois", failure[0].Fields!["outputFamily"]!);
         Assert.Equal("true", failure[0].Fields!["outputEnd"]!);
         Assert.Equal(0, trailing.Count);

@@ -101,7 +101,11 @@ internal static class ProtocolRoutingTests
             new Dictionary<string, string?> { ["outputFamily"] = "list", ["outputEnd"] = "true" });
         Assert.True(routes.TryResolve(completed, out var destination));
         Assert.Equal(first, destination);
-        Assert.True(routes.TrySetExclusiveFamily(session, "list", BufferId.New()));
+        Assert.True(routes.TrySetExclusiveFamily(session, "list", destination: null));
+        Assert.False(routes.TrySetExclusiveFamily(session, "list", first));
+        Assert.True(routes.TryResolve(completed, out _, out var deferredWindow));
+        Assert.True(deferredWindow);
+        Assert.True(routes.TrySetExclusiveFamily(session, "list", first));
     }
 
     private static void ClosingNetworkClearsRoutes()

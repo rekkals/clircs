@@ -187,9 +187,13 @@ internal sealed class IdentityQueryResponseProcessor
         _whoisResults.Remove(missingNick);
         CompleteWhoisRequest(missingNick);
         if (request?.Automatic == true) return;
+        var reason = message.Parameters.Count >= 3 &&
+            !string.IsNullOrWhiteSpace(message.Parameters[^1])
+            ? message.Parameters[^1]
+            : "No such nick/channel";
         results.Add(_events.Status(
             SessionEventKind.Error,
-            $"No such nickname: {missingNick}",
+            $"{reason}: {missingNick}",
             now,
             SessionEventBuilder.Fields(
                 ("outputFamily", "whois"), ("outputTarget", missingNick),

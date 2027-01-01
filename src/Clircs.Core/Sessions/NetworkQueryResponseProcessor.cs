@@ -173,12 +173,12 @@ internal sealed class NetworkQueryResponseProcessor(
         }
         return events.Status(
             SessionEventKind.Server,
-            $"LIST: {(truncated ? summary : $"{rows.Length} channel(s)")}",
+            rows.Length == 0 && !truncated ? summary : $"LIST: {summary}",
             now,
             SessionEventBuilder.Fields(
                 ("outputFamily", "list"), ("numeric", "323"),
                 ("outputEnd", "true"), ("routeConfigured", "true")),
-            new PresentationBlock(
+            rows.Length == 0 ? null : new PresentationBlock(
                 "Channels",
                 Table: new PresentationTable(
                     ["Channel", "Users", "Topic"],
